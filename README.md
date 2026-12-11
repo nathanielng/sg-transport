@@ -24,6 +24,8 @@ Find Singapore bus stops and check live bus arrivals, using the LTA DataMall API
 - **Favorites** tab: stops within 250 m of each other are grouped, nearest group first. Tap a name to rename it; removal can be undone
 - **Nearby** tab: stops within 500 m of you, with your favorites in their own section
 - **Map** tab: pins for nearby stops, plus amber star pins for all your favorites. Tap a pin for arrivals and to add or remove a favorite. After moving the map, **Search this area** shows up to 10 stops nearest its centre (within 1 km)
+- Searching a station name lists matching MRT and LRT stations; pick one for the bus stops within 500 m. Zoom in on the map to see stations
+- A warning button appears in the header when LTA has train or bus notices, and turns red during a train disruption
 - Favorites and the light/dark theme stay in the browser's `localStorage`
 - Has an iPhone home screen icon
 
@@ -45,6 +47,7 @@ CloudFront adds the API key on the server side, so the browser never sees it and
 
 | Route | Purpose |
 |---|---|
+| `GET /alerts` | Train disruptions and train and bus notices from LTA |
 | `GET /nearby?lat=&lon=&radius=` | Stops within `radius` km (0.1 to 5, default 0.5), nearest first |
 | `GET /stop?code=` | One stop by code |
 | `GET /arrival?busStopCode=` | Live arrivals |
@@ -64,6 +67,7 @@ The Lambda caches the full stop list in `/tmp` for 24 hours. The first call afte
 | `build/pagefn.py` | Custom resource: uploads the page and icon to S3 |
 | `build/template.tpl.yaml` | Template source, with placeholders |
 | `build/build.py` | Inlines the code, page and icon into the template |
+| `build/stations.py` | Refreshes the MRT and LRT station list in the page from data.gov.sg |
 | `build/apple-touch-icon.png`, `build/icon.svg` | Home screen icon and its source |
 | `bus-stop-finder.yaml` | **Generated** app template. Do not edit by hand |
 | `pipeline.yaml` | Deployment pipeline |
@@ -177,6 +181,7 @@ This project is licensed under the MIT License.
 ## Acknowledgments
 
 - Data provided by [LTA DataMall](https://datamall.lta.gov.sg/)
+- MRT and LRT station locations from [LTA MRT Station Exit](https://data.gov.sg/datasets/d_b39d3a0871985372d7e1637193335da5/view) on data.gov.sg, under the [Singapore Open Data Licence](https://data.gov.sg/open-data-licence)
 - Address search by [OneMap](https://www.onemap.gov.sg/), Singapore Land Authority
 - Maps © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, shown with [Leaflet](https://leafletjs.com/)
 - Built with Python and the LTA DataMall API

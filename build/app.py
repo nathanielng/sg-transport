@@ -1,4 +1,4 @@
-import json, os, time, urllib.request, urllib.parse
+import json, os, re, time, urllib.request, urllib.parse
 from math import radians, cos, sin, sqrt, atan2
 
 KEY = os.environ["LTA_API_KEY"]
@@ -132,6 +132,37 @@ def places(q):
  return out[:3]
 
 
+alerts_cache = {"at": 0, "body": None}
+# LTA's alert feed carries bus notices as well as train ones.
+TRAIN_WORDS = re.compile(r"\b(MRT|LRT|train|trains|NSL|EWL|NEL|CCL|DTL|TEL|BPLRT|SKLRT|PGLRT)\b", re.I)
+BUS_WORDS = re.compile(r"\bbus (services?|stops?)\b", re.I)
+
+
+def train_alerts():
+ if time.time() - alerts_cache["at"] > 60:
+  # this LTA endpoint fails now and then: try twice, then fall back to the last answer
+  try:
+   v = lta("TrainServiceAlerts").get("value") or {}
+  except urllib.error.URLError:
+   time.sleep(0.5)
+   try:
+    v = lta("TrainServiceAlerts").get("value") or {}
+   except urllib.error.URLError:
+    if alerts_cache["body"]:
+     return alerts_cache["body"]
+    raise
+  messages = [m.get("Content", "") for m in v.get("Message") or [] if m.get("Content")]
+  bus = [m for m in messages if BUS_WORDS.search(m) and not TRAIN_WORDS.search(m)]
+  alerts_cache["body"] = {
+   "disrupted": v.get("Status") == 2,
+   "lines": sorted({s.get("Line") for s in v.get("AffectedSegments") or [] if s.get("Line")}),
+   "train": [m for m in messages if m not in bus][:5],
+   "bus": bus[:5],
+  }
+  alerts_cache["at"] = time.time()
+ return alerts_cache["body"]
+
+
 def lambda_handler(event, context):
  p = event.get("queryStringParameters") or {}
  path = event.get("path") or ""
@@ -172,6 +203,8 @@ def lambda_handler(event, context):
     if s["BusStopCode"] == p["code"]:
      return resp(200, view(s))
    return resp(404, {"error": "bus stop not found"})
+  if path.endswith("/alerts"):
+   return resp(200, train_alerts())
   return resp(404, {"error": "not found"})
  except urllib.error.URLError as e:
   print("upstream error", e)
