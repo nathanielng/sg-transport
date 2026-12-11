@@ -152,7 +152,7 @@ To rotate the API key:
 ### Limits
 
 - There is no user login. Add one before sharing your deployment widely.
-- An API Gateway usage plan caps the request rate and the daily total (`UsagePlan` in the template).
+- The rate limits are sized for about one household, and everyone using a deployment shares them. To serve more people, raise `UsagePlan` and the stage `MethodSettings` in `build/template.tpl.yaml`, then run `python3 build/build.py`.
 - iOS 16.4 or later is needed on iPhone.
 
 ### Troubleshooting the web app
