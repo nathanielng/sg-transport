@@ -9,7 +9,7 @@ Find Singapore bus stops and check live bus arrivals, using the LTA DataMall API
 
 ## Web app (AWS)
 
-- A search box at the top finds stops by road name, description or code, including short forms such as "C'wealth"
+- A search box at the top finds stops by road name, description or code, matching both short and full forms ("Bt Timah" or "Bukit Timah"). The short forms are listed in `ABBR` in `build/app.py`
 - **Favorites** tab: stops within 250 m of each other are grouped, nearest group first. Tap a name to rename it; removal can be undone
 - **Nearby** tab: stops within 500 m of you, with your favorites in their own section
 - **Map** tab: pins for nearby stops, plus amber star pins for all your favorites. Tap a pin for arrivals and to add or remove a favorite

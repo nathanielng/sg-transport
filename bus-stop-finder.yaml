@@ -213,22 +213,39 @@ Resources:
            return all(c in it for c in a)
 
 
+          # Short forms used in LTA stop and road names. Search matches either form.
+          ABBR = {
+           "aft": "after", "apts": "apartments", "ave": "avenue", "bef": "before", "bet": "between", "bldg": "building",
+           "blk": "block", "blks": "blocks", "blvd": "boulevard", "bt": "bukit", "cc": "community club", "ch": "church",
+           "cl": "close", "cp": "carpark", "cres": "crescent", "ct": "court", "ctr": "centre", "ctrl": "central",
+           "cwealth": "commonwealth", "dr": "drive", "est": "estate", "gdn": "garden", "gdns": "gardens", "govt": "government",
+           "hosp": "hospital", "hts": "heights", "ind": "industrial", "int": "interchange", "jln": "jalan", "kg": "kampong",
+           "lib": "library", "lk": "link", "lor": "lorong", "mkt": "market", "mt": "mount", "natl": "national",
+           "nth": "north", "opp": "opposite", "pk": "park", "pl": "place", "poly": "polytechnic", "pr": "primary",
+           "pt": "point", "rd": "road", "sch": "school", "sec": "secondary", "sg": "sungei", "sq": "square",
+           "st": "street saint", "sth": "south", "stn": "station", "svc": "service", "ter": "terminal", "tg": "tanjong",
+           "upp": "upper", "amk": "ang mo kio", "cck": "choa chu kang",
+          }
+
+
           def search(q):
            tokens = norm(q).split()
            res = []
            for s in stops():
             text = norm(s["Description"] + " " + s["RoadName"] + " " + s["BusStopCode"])
             words = text.split()
-            exact = 0
+            full = " ".join([text] + [ABBR[w] for w in words if w in ABBR])
+            exact = typed = 0
             for t in tokens:
-             if t in text:
+             if t in full:
               exact += 1
+              typed += t in text
              elif not (len(t) >= 3 and any(w[0] == t[0] and (subseq(t, w) or (len(w) > 3 and subseq(w, t))) for w in words)):
               break
             else:
-             res.append((-exact, s["RoadName"], s["Description"], s))
-           res.sort(key=lambda r: r[:3])
-           return [view(r[3]) for r in res[:30]]
+             res.append((-exact, -typed, s["RoadName"], s["Description"], s))
+           res.sort(key=lambda r: r[:4])
+           return [view(r[4]) for r in res[:30]]
 
 
           def view(s, **extra):
@@ -324,7 +341,7 @@ Resources:
                 httpMethod: POST
                 uri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ApiFunction.Arn}/invocations"
 
-  ApiDeploymentfd04537e:
+  ApiDeployment20371f2a:
     Type: AWS::ApiGateway::Deployment
     Properties:
       RestApiId: !Ref Api
@@ -334,7 +351,7 @@ Resources:
     Type: AWS::ApiGateway::Stage
     Properties:
       RestApiId: !Ref Api
-      DeploymentId: !Ref ApiDeploymentfd04537e
+      DeploymentId: !Ref ApiDeployment20371f2a
       StageName: prod
       MethodSettings:
         - { HttpMethod: "*", ResourcePath: "/*", ThrottlingRateLimit: 2, ThrottlingBurstLimit: 3 }
