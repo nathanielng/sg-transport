@@ -355,8 +355,11 @@
   function resize() {
     const width = canvas.parentElement.clientWidth - 2 * parseFloat(getComputedStyle(canvas.parentElement).paddingLeft);
     renderer.setSize(width, HEIGHT_PX);
-    camera.left = -width / PX_PER_METRE / 2;
-    camera.right = -camera.left;
+    // Look slightly to the right of the stop, so that its sign sits a third of the way across.
+    // The 0.8 * 2.9 is how far the oblique view shifts things standing at the kerb.
+    const centre = POLE_X + 0.8 * 2.9 + width / PX_PER_METRE / 6;
+    camera.left = centre - width / PX_PER_METRE / 2;
+    camera.right = centre + width / PX_PER_METRE / 2;
     camera.top = HEIGHT_PX / PX_PER_METRE / 2;
     camera.bottom = -camera.top;
     camera.updateProjectionMatrix();
