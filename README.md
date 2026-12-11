@@ -13,7 +13,7 @@ Find Singapore bus stops and check live bus arrivals, using the LTA DataMall API
 - The same box takes a postal code, address or place name, and lists the stops within 500 m of it (needs a [OneMap](https://www.onemap.gov.sg/apidocs/) login, see below)
 - **Favorites** tab: stops within 250 m of each other are grouped, nearest group first. Tap a name to rename it; removal can be undone
 - **Nearby** tab: stops within 500 m of you, with your favorites in their own section
-- **Map** tab: pins for nearby stops, plus amber star pins for all your favorites. Tap a pin for arrivals and to add or remove a favorite
+- **Map** tab: pins for nearby stops, plus amber star pins for all your favorites. Tap a pin for arrivals and to add or remove a favorite. After moving the map, **Search this area** shows up to 10 stops nearest its centre (within 1 km)
 - Favorites and the light/dark theme stay in the browser's `localStorage`
 - Has an iPhone home screen icon
 

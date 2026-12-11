@@ -58,13 +58,13 @@ ABBR = {
  "aft": "after", "apts": "apartments", "ave": "avenue", "bef": "before", "bet": "between", "bldg": "building",
  "blk": "block", "blks": "blocks", "blvd": "boulevard", "bt": "bukit", "cc": "community club", "ch": "church",
  "cl": "close", "cp": "carpark", "cres": "crescent", "ct": "court", "ctr": "centre", "ctrl": "central",
- "cwealth": "commonwealth", "dr": "drive", "est": "estate", "gdn": "garden", "gdns": "gardens", "govt": "government",
+ "cwealth": "commonwealth", "dr": "drive", "est": "estate", "gdn": "garden", "gdns": "gardens", "govt": "government", "gr": "grove",
  "hosp": "hospital", "hts": "heights", "ind": "industrial", "int": "interchange", "jln": "jalan", "kg": "kampong",
  "lib": "library", "lk": "link", "lor": "lorong", "mkt": "market", "mt": "mount", "natl": "national",
  "nth": "north", "opp": "opposite", "pk": "park", "pl": "place", "poly": "polytechnic", "pr": "primary",
  "pt": "point", "rd": "road", "sch": "school", "sec": "secondary", "sg": "sungei", "sq": "square",
  "st": "street saint", "sth": "south", "stn": "station", "svc": "service", "ter": "terminal", "tg": "tanjong",
- "upp": "upper", "amk": "ang mo kio", "cck": "choa chu kang",
+ "upp": "upper", "v": "village", "amk": "ang mo kio", "cck": "choa chu kang",
 }
 
 

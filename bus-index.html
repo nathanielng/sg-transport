@@ -71,6 +71,9 @@
   .wide { width: 100%; padding: 0.7rem; margin-top: 0.75rem; }
   [hidden] { display: none !important; }
   #map { height: calc(100vh - 13.5rem); height: calc(100dvh - 13.5rem - env(safe-area-inset-bottom)); border-radius: 0.5rem; }
+  .map-wrap { position: relative; }
+  #search-area { position: absolute; top: 0.6rem; left: 50%; transform: translateX(-50%); z-index: 999; white-space: nowrap;
+    padding: 0.5rem 0.9rem; border-radius: 2rem; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
   .pin { background: none; border: none; }
   .pin svg { display: block; filter: drop-shadow(0 2px 2px rgba(0,0,0,.4)); transform-origin: 50% 100%; transition: transform .12s; }
   .pin.open svg { transform: scale(1.25); }
@@ -131,7 +134,10 @@
     </section>
     <section id="panel-map" hidden>
       <div id="map-status" class="note"></div>
-      <div id="map"></div>
+      <div class="map-wrap">
+        <div id="map"></div>
+        <button id="search-area" hidden>Search this area</button>
+      </div>
     </section>
   </main>
 
@@ -168,6 +174,9 @@
     let tab = "favorites";
     let userLocation = null;
     let nearbyStops = [];
+    let areaStops = null;          // stops around the map centre after "Search this area"; null = stops around you
+    let searchedCentre = null;     // map centre that the pins belong to
+    const AREA_MAX = 10;
     let searchStops = [];
     let places = [];               // OneMap matches for the current search
     let chosen = null;             // { place, stops, textStops, status } while showing stops near a place
@@ -464,6 +473,12 @@
       try { await loadLeaflet(); } catch (e) { $("map-status").textContent = e.message; return; }
       if (!map) {
         map = L.map("map").setView([1.3521, 103.8198], 12);
+        searchedCentre = map.getCenter();
+        // offer a search once the map has been moved away from what the pins show
+        map.on("moveend", () => {
+          const c = map.getCenter();
+          $("search-area").hidden = metres(searchedCentre.lat, searchedCentre.lng, c.lat, c.lng) < 150;
+        });
         L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&copy; OpenStreetMap contributors" }).addTo(map);
       }
       setTimeout(() => map.invalidateSize(), 50);
@@ -475,17 +490,42 @@
       markers = [];
       stopMarkers = [];
       if (userLocation) markers.push(L.marker([userLocation.lat, userLocation.lon], { icon: L.divIcon({ className: "pin", html: '<div class="me"></div>', iconSize: [16, 16] }), interactive: false }).addTo(map));
-      nearbyStops.forEach(addStopMarker);
+      const list = areaStops || nearbyStops;
+      list.forEach(addStopMarker);
       // favorites further away are on the map too, without widening the initial view
-      const shown = new Set(nearbyStops.map((s) => s.BusStopCode));
+      const shown = new Set(list.map((s) => s.BusStopCode));
       getFavorites().filter((f) => f.lat != null && !shown.has(f.code)).forEach((f) =>
         addStopMarker({ BusStopCode: f.code, Description: f.description, RoadName: f.roadName, Latitude: f.lat, Longitude: f.lon }));
-      if (nearbyStops.length) {
+      if (!areaStops && nearbyStops.length) {
         const bounds = L.latLngBounds(nearbyStops.map((s) => [s.Latitude, s.Longitude]));
         if (userLocation) bounds.extend([userLocation.lat, userLocation.lon]);
+        searchedCentre = bounds.getCenter();
+        $("search-area").hidden = true;
         map.fitBounds(bounds, { padding: [30, 40] });
       }
     }
+
+    async function searchArea() {
+      const centre = map.getCenter();
+      $("search-area").disabled = true;
+      $("map-status").textContent = "Searching this area…";
+      try {
+        const { stops } = await api(`/nearby?lat=${centre.lat}&lon=${centre.lng}&radius=1`);
+        // Distance from the API is from the map centre; drop it so pins show the distance from you
+        areaStops = stops.slice(0, AREA_MAX).map(({ Distance, ...s }) => s);
+        searchedCentre = centre;
+        $("search-area").hidden = true;
+        $("map-status").textContent = areaStops.length
+          ? `${areaStops.length} stops nearest the map centre. Tap Map again to return to you.`
+          : "No bus stops within 1 km of the map centre.";
+        renderMapMarkers();
+      } catch (e) {
+        $("map-status").textContent = `Search failed: ${e.message}`;
+      } finally {
+        $("search-area").disabled = false;
+      }
+    }
+    $("search-area").addEventListener("click", searchArea);
 
     // ---- tabs and search
     function showPanel(name) {
@@ -494,6 +534,11 @@
     let searchTimer = null;
     let searchSeq = 0;
     function showTab(name) {
+      // tapping Map while on the map returns to the stops around you
+      if (name === "map" && tab === "map" && areaStops) {
+        areaStops = null;
+        $("map-status").textContent = nearbyStops.length ? `${nearbyStops.length} stops within 500 m` : "";
+      }
       tab = name;
       clearTimeout(searchTimer);
       searchSeq++;
