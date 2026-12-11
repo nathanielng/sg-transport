@@ -372,11 +372,16 @@ Resources:
       Name: !Sub "${AWS::StackName}-strip-api"
       AutoPublish: true
       FunctionConfig:
-        Comment: Remove the /api prefix before the request reaches API Gateway
+        Comment: Allow only same-origin calls and remove the /api prefix
         Runtime: cloudfront-js-2.0
       FunctionCode: |
         function handler(event) {
           var request = event.request;
+          // Only pages on this site may call the API. Browsers set this header; scripts can fake it.
+          var site = request.headers['sec-fetch-site'];
+          if (!site || site.value !== 'same-origin') {
+            return { statusCode: 403, statusDescription: 'Forbidden' };
+          }
           request.uri = request.uri.replace(/^\/api(?=\/)/, '');
           return request;
         }
@@ -456,7 +461,7 @@ Outputs:
       - |-
         1) Origin: domain ${Api}.execute-api.${AWS::Region}.amazonaws.com, path /prod, HTTPS only (TLSv1.2), custom header x-api-key = value of Parameter Store ${Param} (decrypted).
         2) Behavior: path /api/*, that origin, viewer protocol HTTPS only, methods GET and HEAD, cache policy Managed-CachingDisabled, origin request policy Managed-AllViewerExceptHostHeader.
-        3) On that behavior add a viewer-request CloudFront Function that does: request.uri = request.uri.replace(/^\/api(?=\/)/, '');
+        3) On that behavior add a viewer-request CloudFront Function that returns 403 unless the sec-fetch-site header is same-origin, then does: request.uri = request.uri.replace(/^\/api(?=\/)/, '');
         4) Page URL: https://<your domain>/bus/index.html (the page calls /api/... on the same domain).
       - Param: !If [CreateKeyParam, !Sub "/bus-stop-finder/${AWS::StackName}/api-key", !Ref ExistingKeyParameterName]
   BucketPolicyStatement:

@@ -129,6 +129,7 @@ To rotate the API key:
 ### Limits and security
 
 - The page and `/api/*` are public. There is no login.
+- The CloudFront function on `/api/*` rejects requests that the browser does not mark `Sec-Fetch-Site: same-origin`. This blocks other websites and plain scripts, but a script can fake the header. To test with `curl`, add `-H 'Sec-Fetch-Site: same-origin'`. With an existing distribution, add this check to your function yourself; the code is in `build/template.tpl.yaml`. Browsers that do not send the header (iOS before 16.4) are blocked.
 - The usage plan allows 2 requests/s, burst 3 and 500 requests/day in total. Abuse can use up the quota but not run up a large bill.
 - There is no WAF.
 
