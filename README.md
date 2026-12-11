@@ -9,6 +9,16 @@ Find Singapore bus stops and check live bus arrivals, using the LTA DataMall API
 
 ## Web app (AWS)
 
+| Favorites | Nearby | Map |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/favorites.png" width="260" alt="Favorites tab with stops grouped by distance and live arrival times"> | <img src="docs/screenshots/nearby.png" width="260" alt="Nearby tab with favorite stops listed first"> | <img src="docs/screenshots/map.png" width="260" alt="Map tab with a stop popup showing arrivals"> |
+
+| Search by name | Search by postal code |
+|:---:|:---:|
+| <img src="docs/screenshots/search.png" width="260" alt="Search results with matching places and bus stops"> | <img src="docs/screenshots/postcode.png" width="260" alt="Bus stops within 500 m of a postal code"> |
+
+*Screenshots use public stops around Orchard Road.*
+
 - A search box at the top finds stops by road name, description or code, matching both short and full forms ("Bt Timah" or "Bukit Timah"). The short forms are listed in `ABBR` in `build/app.py`
 - The same box takes a postal code, address or place name, and lists the stops within 500 m of it (needs a [OneMap](https://www.onemap.gov.sg/apidocs/) login, see below)
 - **Favorites** tab: stops within 250 m of each other are grouped, nearest group first. Tap a name to rename it; removal can be undone
@@ -26,11 +36,13 @@ Browser
   v
 CloudFront
   |-- default behavior --> S3 bucket
-  |-- /api/*           --> strips "/api", adds the x-api-key header
+  |-- /api/*           --> rejects calls from other sites, strips "/api",
+                           adds the x-api-key header
                            v
                          API Gateway (stage "prod", API key required)
                            v
-                         Lambda (Python 3.12) --> LTA DataMall
+                         Lambda (Python 3.12) --> LTA DataMall (stops, arrivals)
+                                              --> OneMap (postal codes, addresses)
 ```
 
 CloudFront adds the API key on the server side, so the browser never sees it and no CORS is needed.
@@ -138,7 +150,7 @@ To rotate the API key:
 | Symptom | Cause and fix |
 |---|---|
 | A push to `main` does not deploy | The AWS Connector for GitHub app must be **installed** on the repository, not only authorized. Install it, then use a connection that selects that installation |
-| `/api/*` returns 403 | The CloudFront origin header holds an old key. Copy in the current one |
+| `/api/*` returns 403 | Either the request is not same-origin (see [Limits and security](#limits-and-security)), or the CloudFront origin header holds an old key |
 | Stack hangs on a custom resource | Inline custom resource code needs `import cfnresponse` on its own line |
 | `API Key already exists` | Key values must be unique per account and Region |
 | Page change not visible | CloudFront caches for up to a day. Invalidate `/bus/index.html` |
@@ -155,4 +167,6 @@ This project is licensed under the MIT License.
 ## Acknowledgments
 
 - Data provided by [LTA DataMall](https://datamall.lta.gov.sg/)
+- Address search by [OneMap](https://www.onemap.gov.sg/), Singapore Land Authority
+- Maps © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, shown with [Leaflet](https://leafletjs.com/)
 - Built with Python and the LTA DataMall API
