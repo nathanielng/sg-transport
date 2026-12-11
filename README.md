@@ -124,6 +124,7 @@ To rotate the API key:
 
 | Symptom | Cause and fix |
 |---|---|
+| A push to `main` does not deploy | The AWS Connector for GitHub app must be **installed** on the repository, not only authorized. Install it, then use a connection that selects that installation |
 | `/api/*` returns 403 | The CloudFront origin header holds an old key. Copy in the current one |
 | Stack hangs on a custom resource | Inline custom resource code needs `import cfnresponse` on its own line |
 | `API Key already exists` | Key values must be unique per account and Region |
