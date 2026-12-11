@@ -305,7 +305,9 @@
   })();
 
   // The service number on a tag that rides above the bus, large enough to read from the page.
-  function tag(route) {
+  // Outlined in the same colour as the Seats / Standing label on the board.
+  function tag(route, full) {
+    const colour = full ? "#fda4af" : "#6ee7b7";
     const canvas = document.createElement("canvas");
     canvas.width = 340;
     canvas.height = 200;
@@ -317,12 +319,12 @@
     g.lineTo(170, 194);
     g.lineTo(200, 158);
     g.fill();
-    g.strokeStyle = "#fbbf24";           // an outline, so the tag stands out in dark mode too
+    g.strokeStyle = colour;           // an outline, so the tag stands out in dark mode too
     g.lineWidth = 8;
     g.beginPath();
     g.roundRect(6, 6, 328, 152, 38);
     g.stroke();
-    g.fillStyle = "#fbbf24";
+    g.fillStyle = colour;
     g.font = "800 112px system-ui, sans-serif";
     g.textAlign = "center";
     g.textBaseline = "middle";
@@ -381,7 +383,7 @@
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.y = 0.02;
     bus.add(shadow);
-    const label = tag(route);
+    const label = tag(route, full);
     label.position.set(0, top + 1.25, WIDTH / 2);
     bus.add(label);
     return bus;
