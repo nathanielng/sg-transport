@@ -48,9 +48,8 @@
   .options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; list-style: none; padding: 0; }
   .options li { display: flex; flex-direction: column; gap: 0.6rem; min-width: 0; }
   .options pre { flex: 1; overflow-x: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.7rem; font-size: 0.8rem; }
-  .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; list-style: none; padding: 0; }
-  .flow li { background: var(--card); border: 1px solid var(--line); border-radius: 0.6rem; padding: 0.6rem 0.9rem; font-weight: 600; }
-  .flow li.arrow { background: none; border: none; padding: 0; color: var(--muted); }
+  .diagram { display: block; background: #fff; border: 1px solid var(--line); border-radius: 0.75rem; overflow: hidden; }
+  .diagram img { display: block; width: 100%; height: auto; }
   .note { color: var(--muted); margin-top: 0.75rem; }
   footer { margin-top: 3rem; padding: 1.5rem 0 2rem; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.85rem; }
   @media (max-width: 760px) { .hero, .grid, .options { grid-template-columns: 1fr; } }
@@ -157,14 +156,8 @@ python3 local_server.py</code></pre>
   </ol>
 
   <h2>How it is built on AWS</h2>
-  <ol class="flow">
-    <li>Your phone</li><li class="arrow" aria-hidden="true">→</li>
-    <li>Amazon CloudFront</li><li class="arrow" aria-hidden="true">→</li>
-    <li>API Gateway</li><li class="arrow" aria-hidden="true">→</li>
-    <li>AWS Lambda</li><li class="arrow" aria-hidden="true">→</li>
-    <li>LTA DataMall and OneMap</li>
-  </ol>
-  <p class="note">Your API keys stay on the server, and your favorites stay in your browser.</p>
+  <a class="diagram" href="architecture.svg"><img src="architecture.svg" width="1240" height="760" loading="lazy" alt="Architecture: a browser reaches Amazon CloudFront, which serves the page from Amazon S3 and forwards API calls through API Gateway to AWS Lambda, which calls LTA DataMall and OneMap. An optional pipeline deploys from GitHub."></a>
+  <p class="note">Your API keys stay on the server, and your favorites stay in your browser. Select the diagram to see it full size.</p>
 </main>
 
 <footer>

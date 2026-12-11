@@ -39,21 +39,7 @@ Get a free LTA DataMall key [here](https://datamall.lta.gov.sg/content/datamall/
 
 ### How it works on AWS
 
-```
-Browser
-  |  https://<your-domain>/bus/index.html    static page
-  |  https://<your-domain>/api/...           same domain, no key in the page
-  v
-CloudFront
-  |-- default behavior --> S3 bucket
-  |-- /api/*           --> rejects calls from other sites, strips "/api",
-                           adds the x-api-key header
-                           v
-                         API Gateway (stage "prod", API key required)
-                           v
-                         Lambda (Python 3.12) --> LTA DataMall (stops, arrivals)
-                                              --> OneMap (postal codes, addresses)
-```
+![Architecture: a browser reaches CloudFront, which serves the page from S3 and forwards /api/* through API Gateway to Lambda, which calls LTA DataMall and OneMap. An optional pipeline deploys from GitHub.](docs/architecture.svg)
 
 CloudFront adds the API key on the server side, so the browser never sees it and no CORS is needed.
 
