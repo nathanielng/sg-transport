@@ -9,10 +9,10 @@ Find Singapore bus stops and check live bus arrivals, using the LTA DataMall API
 
 ## Web app (AWS)
 
-- Finds stops near you (browser geolocation), as a list or a Leaflet map
-- Searches stops by road name, description or code, including short forms such as "C'wealth"
-- Keeps favorite stops and the light/dark theme in the browser's `localStorage`
-- Shows live arrivals
+- A search box at the top finds stops by road name, description or code, including short forms such as "C'wealth"
+- **Favorites** tab: stops within 250 m of each other are grouped, nearest group first. Tap a name to rename it; removal can be undone
+- **Nearby** and **Map** tabs show stops within 500 m of you
+- Favorites and the light/dark theme stay in the browser's `localStorage`
 - Has an iPhone home screen icon
 
 ### How it works
@@ -60,10 +60,11 @@ After changing the page or anything in `build/`, run `python3 build/build.py` an
 
 ### Deploy directly with CloudFormation
 
-The generated template is self-contained. With the defaults, it creates everything, including the CloudFront distribution:
+The generated template is self-contained. With the defaults, it creates everything, including the CloudFront distribution. It is larger than 51,200 bytes, so CloudFormation needs an S3 bucket of yours to upload it to:
 
 ```bash
 aws cloudformation deploy --stack-name bus-stop-finder --template-file bus-stop-finder.yaml \
+  --s3-bucket <your-deployment-bucket> \
   --capabilities CAPABILITY_IAM --parameter-overrides LtaApiKey=<lta-datamall-key>
 aws cloudformation describe-stacks --stack-name bus-stop-finder --query 'Stacks[0].Outputs'
 ```

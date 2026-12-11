@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Bus Stop Finder</title>
 <link rel="apple-touch-icon" href="apple-touch-icon.png" />
 <meta name="apple-mobile-web-app-title" content="Bus Stops" />
@@ -37,42 +37,46 @@
     --bg: #16181c; --text: #e8e8e8; --text-muted: #a0a0a0; --text-faint: #808080;
     --border: #333; --input-border: #444; --accent: #5b8fe0; --accent-text: #ffffff; --toggle-bg: #2a2c30; --toggle-text: #ccc; --danger: #e0685a;
   }
-  body { font-family: -apple-system, system-ui, sans-serif; margin: 0; padding: 1rem; max-width: 480px; margin-inline: auto; background: var(--bg); color: var(--text); }
-  .header-row { display: flex; align-items: center; justify-content: space-between; }
-  h1 { font-size: 1.25rem; margin: 0; }
-  h2 { font-size: 1rem; margin: 1.5rem 0 0.5rem; }
-  #theme-toggle { width: auto; padding: 0.4rem 0.6rem; font-size: 1rem; background: var(--toggle-bg); color: var(--toggle-text); }
-  button { padding: 0.9rem; font-size: 1rem; border-radius: 0.5rem; border: none; background: var(--accent); color: var(--accent-text); }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, system-ui, sans-serif; margin: 0 auto; max-width: 480px; background: var(--bg); color: var(--text);
+    padding: 0 1rem calc(4.5rem + env(safe-area-inset-bottom)); }
+  header { position: sticky; top: 0; z-index: 1000; background: var(--bg); padding: calc(0.6rem + env(safe-area-inset-top)) 0 0.5rem; }
+  .header-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.5rem; }
+  h1 { font-size: 1.15rem; margin: 0; }
+  h2 { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); margin: 0.9rem 0 0; }
+  button { font: inherit; border-radius: 0.5rem; border: none; background: var(--accent); color: var(--accent-text); cursor: pointer; }
   button:disabled { opacity: 0.6; }
-  #locate { width: 100%; }
-  #status { margin: 0.75rem 0; color: var(--text-muted); font-size: 0.9rem; }
-  ul { list-style: none; padding: 0; margin: 0.5rem 0; }
-  li { padding: 0.75rem 0; border-bottom: 1px solid var(--border); position: relative; }
-  .code { font-weight: 600; }
-  .dist { float: right; color: var(--text-muted); }
-  .arrivals { margin-top: 0.35rem; font-size: 0.9rem; color: var(--text); }
-  .star-btn { position: absolute; right: 0; top: 0.6rem; background: none; border: none; font-size: 1.2rem; padding: 0.2rem 0.4rem; cursor: pointer; width: auto; }
-  .fav-row { display: flex; align-items: center; gap: 0.5rem; }
-  .fav-text { flex: 1; min-width: 0; }
-  .icon-btn { flex: none; width: 2.5rem; height: 2.5rem; padding: 0; display: grid; place-items: center; background: var(--toggle-bg); color: var(--accent); cursor: pointer; }
+  input { font: inherit; font-size: 1rem; width: 100%; padding: 0.6rem; border-radius: 0.5rem; border: 1px solid var(--input-border); background: var(--bg); color: var(--text); }
+  #theme-toggle { padding: 0.3rem 0.55rem; background: var(--toggle-bg); color: var(--toggle-text); }
+  ul { list-style: none; padding: 0; margin: 0; }
+  li { padding: 0.5rem 0; border-bottom: 1px solid var(--border); }
+  .row { display: flex; align-items: center; gap: 0.5rem; }
+  .row-text { flex: 1; min-width: 0; cursor: pointer; }
+  .name { font-weight: 600; }
+  .sub { font-size: 0.8rem; color: var(--text-muted); }
+  .icon-btn { flex: none; width: 2.5rem; height: 2.5rem; padding: 0; display: grid; place-items: center; background: var(--toggle-bg); color: var(--accent); font-size: 1.15rem; }
   .icon-btn.danger { color: var(--danger); }
+  .arrivals { margin-top: 0.3rem; font-size: 0.9rem; }
   .arrivals:empty { display: none; }
-  .add-favorite { display: flex; gap: 0.4rem; margin: 0.5rem 0; }
-  .add-favorite input { flex: 1; padding: 0.6rem; font-size: 0.95rem; border-radius: 0.5rem; border: 1px solid var(--input-border); background: var(--bg); color: var(--text); }
-  .add-favorite button { width: auto; padding: 0.6rem 0.9rem; }
-  .empty { color: var(--text-faint); font-size: 0.9rem; }
-  .view-toggle { display: flex; gap: 0.5rem; margin: 0.5rem 0; }
-  .view-toggle button { flex: 1; background: var(--toggle-bg); color: var(--toggle-text); }
-  .view-toggle button.active { background: var(--accent); color: var(--accent-text); }
-  #map { height: 60vh; margin-top: 0.5rem; border-radius: 0.5rem; display: none; }
+  .note { margin: 0.75rem 0; color: var(--text-muted); font-size: 0.9rem; }
+  .wide { width: 100%; padding: 0.7rem; margin-top: 0.75rem; }
+  [hidden] { display: none !important; }
+  #map { height: calc(100vh - 13.5rem); height: calc(100dvh - 13.5rem - env(safe-area-inset-bottom)); border-radius: 0.5rem; }
   .popup-arrivals { margin-top: 0.35rem; font-size: 0.85rem; }
-  .text-muted { color: var(--text-muted); }
-  .text-faint { color: var(--text-faint); }
+  nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1000; display: flex; justify-content: center; background: var(--bg);
+    border-top: 1px solid var(--border); padding-bottom: env(safe-area-inset-bottom); }
+  nav button { flex: 1; max-width: 160px; padding: 0.55rem 0; background: none; color: var(--text-muted); font-size: 0.8rem; }
+  nav button span { display: block; font-size: 1.25rem; line-height: 1.4; }
+  nav button.active { color: var(--accent); font-weight: 600; }
+  #undo { position: fixed; left: 1rem; right: 1rem; max-width: 448px; margin: 0 auto; bottom: calc(4.5rem + env(safe-area-inset-bottom)); z-index: 1001;
+    display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.5rem 0.75rem; border-radius: 0.5rem; background: var(--toggle-bg); color: var(--toggle-text); }
+  #undo button { padding: 0.35rem 0.8rem; }
 </style>
 </head>
 <body>
-  <div class="header-row">
-    <h1><svg class="bus-icon" viewBox="0 0 180 180" width="1.3em" height="1.3em" role="img" aria-label="Bus" style="vertical-align:-0.25em;border-radius:22%">
+  <header>
+    <div class="header-row">
+      <h1><svg class="bus-icon" viewBox="0 0 180 180" width="1.3em" height="1.3em" role="img" aria-label="Bus" style="vertical-align:-0.25em;border-radius:22%">
   <defs>
     <linearGradient id="ibg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#10b981"/><stop offset="1" stop-color="#065f46"/></linearGradient>
     <filter id="ish" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="4" stdDeviation="5" flood-color="#022c22" flood-opacity=".4"/></filter>
@@ -87,464 +91,407 @@
   <rect x="67" y="104" width="11" height="9" rx="3" fill="#064e3b"/>
   <rect x="102" y="104" width="11" height="9" rx="3" fill="#064e3b"/>
 </svg> Bus Stop Finder</h1>
-    <button id="theme-toggle">🌙</button>
-  </div>
+      <button id="theme-toggle" aria-label="Toggle theme">🌙</button>
+    </div>
+    <input id="search-q" type="search" placeholder="Search road, stop name or code" aria-label="Search bus stops" autocomplete="off" />
+  </header>
 
-  <h2>⭐ Favorites</h2>
-  <div class="add-favorite">
-    <input id="fav-code" type="text" inputmode="numeric" placeholder="Bus stop code, e.g. 19011" />
-    <input id="fav-label" type="text" placeholder="Label (optional)" />
-    <button id="fav-add">Add</button>
-  </div>
-  <div id="fav-lookup" class="text-muted" style="font-size:0.85rem;margin-bottom:0.5rem;"></div>
-  <ul id="favorites"></ul>
+  <main>
+    <section id="panel-search" hidden>
+      <div id="search-status" class="note"></div>
+      <ul id="search-results"></ul>
+    </section>
+    <section id="panel-favorites">
+      <button id="sort-near" class="wide" hidden>Sort by distance from me</button>
+      <div id="favorites"></div>
+    </section>
+    <section id="panel-nearby" hidden>
+      <button id="locate" class="wide">Refresh my location</button>
+      <div id="status" class="note"></div>
+      <ul id="results"></ul>
+    </section>
+    <section id="panel-map" hidden>
+      <div id="map-status" class="note"></div>
+      <div id="map"></div>
+    </section>
+  </main>
 
-  <h2>🔍 Search bus stops</h2>
-  <div class="add-favorite">
-    <input id="search-q" type="search" placeholder="Road or stop name, e.g. C'wealth" autocomplete="off" />
-  </div>
-  <div id="search-status" class="text-muted" style="font-size:0.85rem;margin-bottom:0.5rem;"></div>
-  <ul id="search-results"></ul>
-
-  <h2>Nearby</h2>
-  <button id="locate">Find stops near me</button>
-  <div class="view-toggle">
-    <button id="view-list" class="active">List</button>
-    <button id="view-map">Map</button>
-  </div>
-  <div id="status"></div>
-  <ul id="results"></ul>
-  <div id="map"></div>
+  <div id="undo" hidden><span></span><button data-action="undo">Undo</button></div>
+  <nav>
+    <button data-tab="favorites" class="active"><span>★</span>Favorites</button>
+    <button data-tab="nearby"><span>◎</span>Nearby</button>
+    <button data-tab="map"><span>🗺️</span>Map</button>
+  </nav>
 
   <script>
     const API_URL = "/api";
     const FAVORITES_KEY = "busStopFavorites";
     const THEME_KEY = "busStopTheme";
+    const GROUP_METRES = 250;
 
-    const themeToggleBtn = document.getElementById("theme-toggle");
+    const $ = (id) => document.getElementById(id);
+    const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-    function systemPrefersDark() {
-      return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-    }
-
-    function currentTheme() {
-      return document.documentElement.getAttribute("data-theme") || (systemPrefersDark() ? "dark" : "light");
-    }
-
-    function applyTheme(theme) {
-      document.documentElement.setAttribute("data-theme", theme);
-      localStorage.setItem(THEME_KEY, theme);
-      themeToggleBtn.textContent = theme === "dark" ? "☀️" : "🌙";
-    }
-
-    themeToggleBtn.textContent = currentTheme() === "dark" ? "☀️" : "🌙";
-    themeToggleBtn.addEventListener("click", () => {
-      applyTheme(currentTheme() === "dark" ? "light" : "dark");
+    // ---- theme
+    const themeBtn = $("theme-toggle");
+    const currentTheme = () => document.documentElement.getAttribute("data-theme") ||
+      (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    const themeIcon = () => (themeBtn.textContent = currentTheme() === "dark" ? "☀️" : "🌙");
+    themeBtn.addEventListener("click", () => {
+      const next = currentTheme() === "dark" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", next);
+      localStorage.setItem(THEME_KEY, next);
+      themeIcon();
     });
+    themeIcon();
 
-    const statusEl = document.getElementById("status");
-    const resultsEl = document.getElementById("results");
-    const favoritesEl = document.getElementById("favorites");
-    const locateButton = document.getElementById("locate");
-    const mapEl = document.getElementById("map");
-    const viewListBtn = document.getElementById("view-list");
-    const viewMapBtn = document.getElementById("view-map");
+    // ---- state
+    let tab = "favorites";
+    let userLocation = null;
+    let nearbyStops = [];
+    let searchStops = [];
+    const arrivals = {};           // stop code -> html, so re-rendering keeps it
+    let editingCode = null;
 
-    let currentView = "list";
-    let lastStops = [];
-    let lastUserLocation = null;
-    let leafletLoadPromise = null;
+    async function api(path) {
+      const res = await fetch(`${API_URL}${path}`);
+      if (!res.ok) throw Object.assign(new Error(`API error ${res.status}`), { status: res.status });
+      return res.json();
+    }
+
+    function metres(aLat, aLon, bLat, bLon) {
+      const r = Math.PI / 180;
+      const h = Math.sin((bLat - aLat) * r / 2) ** 2 + Math.cos(aLat * r) * Math.cos(bLat * r) * Math.sin((bLon - aLon) * r / 2) ** 2;
+      return 12742000 * Math.asin(Math.sqrt(h));
+    }
+    const fromMe = (lat, lon) => (userLocation && lat != null ? metres(userLocation.lat, userLocation.lon, lat, lon) : null);
+    const distanceText = (m) => (m == null ? "" : m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`);
+
+    // ---- favorites storage (same key and fields as before, plus lat/lon)
+    function getFavorites() {
+      try { return JSON.parse(localStorage.getItem(FAVORITES_KEY)) || []; } catch { return []; }
+    }
+    const saveFavorites = (list) => localStorage.setItem(FAVORITES_KEY, JSON.stringify(list));
+    const isFavorite = (code) => getFavorites().some((f) => f.code === code);
+
+    function customName(f) {
+      return f.label && f.label !== f.description && f.label !== `${f.description} · ${f.roadName}` ? f.label : "";
+    }
+    const favName = (f) => customName(f) || f.description || `Stop ${f.code}`;
+
+    function addFavorite(stop) {
+      const list = getFavorites();
+      if (list.some((f) => f.code === stop.BusStopCode)) return;
+      list.push({ code: stop.BusStopCode, label: "", description: stop.Description, roadName: stop.RoadName, lat: stop.Latitude, lon: stop.Longitude });
+      saveFavorites(list);
+    }
+
+    let removed = null;
+    let undoTimer = null;
+    function removeFavorite(code) {
+      const list = getFavorites();
+      const index = list.findIndex((f) => f.code === code);
+      if (index < 0) return;
+      removed = { fav: list[index], index };
+      list.splice(index, 1);
+      saveFavorites(list);
+      $("undo").querySelector("span").textContent = `Removed ${favName(removed.fav)}`;
+      $("undo").hidden = false;
+      clearTimeout(undoTimer);
+      undoTimer = setTimeout(() => ($("undo").hidden = true), 6000);
+    }
+    function undoRemove() {
+      if (!removed) return;
+      const list = getFavorites();
+      if (!list.some((f) => f.code === removed.fav.code)) list.splice(removed.index, 0, removed.fav);
+      saveFavorites(list);
+      removed = null;
+      $("undo").hidden = true;
+    }
+
+    // Favorites saved by the old page have no coordinates. Fetch them once, slowly (the API is throttled).
+    let backfilling = false;
+    async function backfill() {
+      if (backfilling) return;
+      backfilling = true;
+      for (const { code } of getFavorites().filter((f) => f.lat == null)) {
+        try {
+          const s = await api(`/stop?code=${encodeURIComponent(code)}`);
+          const list = getFavorites();
+          const f = list.find((x) => x.code === code);
+          if (!f) continue;
+          Object.assign(f, { description: s.Description, roadName: s.RoadName, lat: s.Latitude, lon: s.Longitude });
+          saveFavorites(list);
+          if (!editingCode) renderFavorites();
+        } catch (e) { /* stays under "Other"; retried next visit */ }
+        await new Promise((r) => setTimeout(r, 600));
+      }
+      backfilling = false;
+    }
+
+    // Stops within GROUP_METRES of a group's first stop share the group. Nearest group first.
+    function groupFavorites(list) {
+      const groups = [];
+      const other = [];
+      list.forEach((f) => {
+        if (f.lat == null) return other.push(f);
+        const g = groups.find((x) => metres(x.items[0].lat, x.items[0].lon, f.lat, f.lon) <= GROUP_METRES);
+        if (g) g.items.push(f);
+        else groups.push({ title: f.roadName || "Stops", items: [f] });
+      });
+      if (userLocation) {
+        groups.forEach((g) => {
+          g.items.sort((a, b) => fromMe(a.lat, a.lon) - fromMe(b.lat, b.lon));
+          g.distance = fromMe(g.items[0].lat, g.items[0].lon);
+        });
+        groups.sort((a, b) => a.distance - b.distance);
+      }
+      if (other.length) groups.push({ title: "Other", items: other });
+      return groups;
+    }
+
+    // ---- rendering
+    const reloadSvg = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></svg>';
+    const crossSvg = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+    const button = (action, code, label, content, extra = "") =>
+      `<button class="icon-btn ${extra}" data-action="${action}" data-code="${esc(code)}" aria-label="${label}" title="${label}">${content}</button>`;
+    const arrivalsDiv = (code) => `<div class="arrivals" data-arrivals="${esc(code)}">${arrivals[code] || ""}</div>`;
+
+    function favoriteRow(f) {
+      const name = editingCode === f.code
+        ? `<input id="rename" value="${esc(customName(f))}" placeholder="${esc(f.description || "Name, e.g. Home")}" maxlength="40" />`
+        : `<span class="name">${esc(favName(f))}</span>`;
+      const sub = [customName(f) && f.description, f.code].filter(Boolean).join(" · ");
+      return `<li><div class="row">
+          <div class="row-text" data-action="rename" data-code="${esc(f.code)}">${name}<div class="sub">${esc(sub)}</div></div>
+          ${button("reload", f.code, "Reload arrivals", reloadSvg)}
+          ${button("remove", f.code, "Remove favorite", crossSvg, "danger")}
+        </div>${arrivalsDiv(f.code)}</li>`;
+    }
+
+    function renderFavorites() {
+      const list = getFavorites();
+      $("sort-near").hidden = !list.length || !!userLocation || !navigator.geolocation;
+      $("favorites").innerHTML = list.length
+        ? groupFavorites(list).map((g) =>
+            `<h2>${esc(g.title)}${g.distance != null ? ` · ${distanceText(g.distance)}` : ""}</h2><ul>${g.items.map(favoriteRow).join("")}</ul>`).join("")
+        : '<div class="note">No favorites yet. Search above or open Nearby, then tap ☆.</div>';
+    }
+
+    function stopRow(s) {
+      const code = s.BusStopCode;
+      const sub = [s.RoadName, code, distanceText(s.Distance != null ? s.Distance : fromMe(s.Latitude, s.Longitude))].filter(Boolean).join(" · ");
+      const fav = isFavorite(code);
+      return `<li><div class="row">
+          <div class="row-text" data-action="reload" data-code="${esc(code)}"><span class="name">${esc(s.Description)}</span><div class="sub">${esc(sub)}</div></div>
+          ${button("reload", code, "Reload arrivals", reloadSvg)}
+          ${button("star", code, fav ? "Remove favorite" : "Add favorite", fav ? "★" : "☆")}
+        </div>${arrivalsDiv(code)}</li>`;
+    }
+
+    function render() {
+      renderFavorites();
+      $("results").innerHTML = nearbyStops.map(stopRow).join("");
+      $("search-results").innerHTML = searchStops.map(stopRow).join("");
+    }
+
+    // ---- arrivals
+    function minutesUntil(iso) {
+      if (!iso) return "N/A";
+      const mins = Math.round((new Date(iso) - new Date()) / 60000);
+      return mins < 1 ? "Arriving" : `${mins} min`;
+    }
+    async function arrivalsHtml(code) {
+      try {
+        const services = (await api(`/arrival?busStopCode=${encodeURIComponent(code)}`)).Services || [];
+        return services.length
+          ? services.map((v) => `${esc(v.ServiceNo)}: ${minutesUntil(v.NextBus && v.NextBus.EstimatedArrival)}`).join(" &nbsp;|&nbsp; ")
+          : "No buses currently serving this stop.";
+      } catch (e) {
+        return `Failed to load arrivals: ${esc(e.message)}`;
+      }
+    }
+    async function loadArrivals(code) {
+      const show = (html) => {
+        arrivals[code] = html;
+        document.querySelectorAll("[data-arrivals]").forEach((el) => { if (el.dataset.arrivals === code) el.innerHTML = html; });
+      };
+      show("Loading arrivals…");
+      show(await arrivalsHtml(code));
+    }
+
+    // ---- location and nearby
+    function getLocation() {
+      return new Promise((resolve, reject) => {
+        if (!navigator.geolocation) return reject(new Error("Geolocation is not supported by this browser."));
+        navigator.geolocation.getCurrentPosition(
+          (p) => { userLocation = { lat: p.coords.latitude, lon: p.coords.longitude }; resolve(userLocation); },
+          reject, { enableHighAccuracy: true, timeout: 10000 });
+      });
+    }
+
+    let locating = false;
+    async function findNearby() {
+      if (locating) return;
+      locating = true;
+      $("locate").disabled = true;
+      const say = (t) => { $("status").textContent = t; $("map-status").textContent = t; };
+      say("Getting your location…");
+      try {
+        const { lat, lon } = await getLocation();
+        say("Searching for nearby stops…");
+        nearbyStops = (await api(`/nearby?lat=${lat}&lon=${lon}&radius=0.5`)).stops;
+        say(nearbyStops.length ? `${nearbyStops.length} stops within 500 m` : "No bus stops found nearby.");
+        render();
+        if (tab === "map") renderMapMarkers();
+      } catch (e) {
+        say(`Could not find nearby stops: ${e.message}`);
+      } finally {
+        locating = false;
+        $("locate").disabled = false;
+      }
+    }
+
+    // ---- map (Leaflet is loaded the first time the tab is opened)
+    let leafletPromise = null;
     let map = null;
     let markers = [];
-
     function loadLeaflet() {
-      if (leafletLoadPromise) return leafletLoadPromise;
-      leafletLoadPromise = new Promise((resolve, reject) => {
+      if (leafletPromise) return leafletPromise;
+      leafletPromise = new Promise((resolve, reject) => {
         const link = document.createElement("link");
         link.rel = "stylesheet";
         link.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
         document.head.appendChild(link);
-
         const script = document.createElement("script");
         script.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
         script.onload = resolve;
-        script.onerror = reject;
+        script.onerror = () => { leafletPromise = null; reject(new Error("Map failed to load")); };
         document.body.appendChild(script);
       });
-      return leafletLoadPromise;
+      return leafletPromise;
     }
-
-    async function showView(view) {
-      currentView = view;
-      viewListBtn.classList.toggle("active", view === "list");
-      viewMapBtn.classList.toggle("active", view === "map");
-      resultsEl.style.display = view === "list" ? "" : "none";
-      mapEl.style.display = view === "map" ? "block" : "none";
-
-      if (view === "map") {
-        await loadLeaflet();
-        if (!map) {
-          map = L.map("map").setView([1.3521, 103.8198], 12);
-          L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-            attribution: "&copy; OpenStreetMap contributors",
-          }).addTo(map);
-        }
-        setTimeout(() => map.invalidateSize(), 50);
-        renderMapMarkers();
+    async function showMap() {
+      try { await loadLeaflet(); } catch (e) { $("map-status").textContent = e.message; return; }
+      if (!map) {
+        map = L.map("map").setView([1.3521, 103.8198], 12);
+        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&copy; OpenStreetMap contributors" }).addTo(map);
       }
+      setTimeout(() => map.invalidateSize(), 50);
+      renderMapMarkers();
     }
-
-    viewListBtn.addEventListener("click", () => showView("list"));
-    viewMapBtn.addEventListener("click", () => showView("map"));
-
     function renderMapMarkers() {
       if (!map) return;
       markers.forEach((m) => map.removeLayer(m));
       markers = [];
-
-      if (lastUserLocation) {
-        const userMarker = L.circleMarker([lastUserLocation.lat, lastUserLocation.lon], {
-          radius: 6,
-          color: "#0b6efd",
-          fillColor: "#0b6efd",
-          fillOpacity: 0.8,
-        }).addTo(map);
-        markers.push(userMarker);
-      }
-
-      lastStops.forEach((s) => {
+      if (userLocation) markers.push(L.circleMarker([userLocation.lat, userLocation.lon], { radius: 6, color: "#0b6efd", fillColor: "#0b6efd", fillOpacity: 0.8 }).addTo(map));
+      const popup = (s, html) => `<strong>${esc(s.BusStopCode)}</strong> &middot; ${s.Distance} m<br/>${esc(s.Description)} (${esc(s.RoadName)})<div class="popup-arrivals">${html}</div>`;
+      nearbyStops.forEach((s) => {
         const marker = L.marker([s.Latitude, s.Longitude]).addTo(map);
-        marker.bindPopup(buildPopupContent(s, "Loading arrivals&hellip;"), { maxWidth: 220 });
-        marker.on("popupopen", (e) => loadPopupArrivals(s, e.popup));
+        marker.bindPopup(popup(s, "Loading arrivals&hellip;"), { maxWidth: 220 });
+        marker.on("popupopen", async (e) => e.popup.setContent(popup(s, await arrivalsHtml(s.BusStopCode))));
         markers.push(marker);
       });
-
-      if (lastStops.length) {
-        const bounds = L.latLngBounds(lastStops.map((s) => [s.Latitude, s.Longitude]));
-        if (lastUserLocation) bounds.extend([lastUserLocation.lat, lastUserLocation.lon]);
+      if (nearbyStops.length) {
+        const bounds = L.latLngBounds(nearbyStops.map((s) => [s.Latitude, s.Longitude]));
+        if (userLocation) bounds.extend([userLocation.lat, userLocation.lon]);
         map.fitBounds(bounds, { padding: [30, 30] });
       }
     }
 
-    function buildPopupContent(s, arrivalsHtml) {
-      return `
-        <strong>${s.BusStopCode}</strong> &middot; ${s.Distance} m<br/>
-        ${s.Description} (${s.RoadName})
-        <div class="popup-arrivals">${arrivalsHtml}</div>`;
+    // ---- tabs and search
+    function showPanel(name) {
+      ["search", "favorites", "nearby", "map"].forEach((p) => ($(`panel-${p}`).hidden = p !== name));
     }
-
-    async function loadPopupArrivals(s, popup) {
-      try {
-        const url = `${API_URL}/arrival?busStopCode=${s.BusStopCode}`;
-        const res = await fetch(url);
-        if (!res.ok) throw new Error(`API error ${res.status}`);
-        const data = await res.json();
-        const services = data.Services || [];
-        const html = services.length
-          ? services
-              .map((svc) => `${svc.ServiceNo}: ${minutesUntil(svc.NextBus && svc.NextBus.EstimatedArrival)}`)
-              .join(" &nbsp;|&nbsp; ")
-          : "No buses currently serving this stop.";
-        popup.setContent(buildPopupContent(s, html));
-      } catch (e) {
-        popup.setContent(buildPopupContent(s, `Failed to load arrivals: ${e.message}`));
-      }
-    }
-
-    function getFavorites() {
-      try {
-        return JSON.parse(localStorage.getItem(FAVORITES_KEY)) || [];
-      } catch {
-        return [];
-      }
-    }
-
-    function saveFavorites(favorites) {
-      localStorage.setItem(FAVORITES_KEY, JSON.stringify(favorites));
-    }
-
-    function isFavorite(code) {
-      return getFavorites().some((f) => f.code === code);
-    }
-
-    function addFavorite(code, label, description, roadName) {
-      const favorites = getFavorites();
-      if (favorites.some((f) => f.code === code)) return;
-      favorites.push({ code, label: label || "", description: description || "", roadName: roadName || "" });
-      saveFavorites(favorites);
-      renderFavorites();
-    }
-
-    function removeFavorite(code) {
-      saveFavorites(getFavorites().filter((f) => f.code !== code));
-      renderFavorites();
-    }
-
-    function renderFavorites() {
-      const favorites = getFavorites();
-      if (!favorites.length) {
-        favoritesEl.innerHTML = '<li class="empty">No favorites yet. Add a bus stop code above, or tap ☆ on a nearby stop.</li>';
-        return;
-      }
-
-      favoritesEl.innerHTML = favorites
-        .map((f) => {
-          const title = f.label || f.description || `Stop ${f.code}`;
-          const subtitle = [f.description, f.roadName].filter(Boolean).join(" · ");
-          const showSub = subtitle && f.label !== subtitle;
-          return `
-        <li data-code="${f.code}">
-          <div class="fav-row">
-            <div class="fav-text">
-              <span class="code">${title}</span> <span class="text-faint">(${f.code})</span>
-              ${showSub ? `<br/><span class="text-muted" style="font-size:0.85rem">${subtitle}</span>` : ""}
-            </div>
-            <button class="icon-btn" data-action="refresh" data-code="${f.code}" aria-label="Reload arrivals" title="Reload arrivals">
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></svg>
-            </button>
-            <button class="icon-btn danger" data-action="remove" data-code="${f.code}" aria-label="Remove favorite" title="Remove favorite">
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
-            </button>
-          </div>
-          <div class="arrivals" id="fav-arrivals-${f.code}"></div>
-        </li>`;
-        })
-        .join("");
-
-      favoritesEl.querySelectorAll('[data-action="remove"]').forEach((btn) => {
-        btn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          removeFavorite(btn.dataset.code);
-        });
-      });
-
-      favoritesEl.querySelectorAll('[data-action="refresh"]').forEach((btn) => {
-        btn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          loadArrivals(btn.dataset.code, `fav-arrivals-${btn.dataset.code}`);
-        });
-      });
-    }
-
-    let lookupTimer = null;
-    let lookedUpStop = null;
-    const favLookupEl = document.getElementById("fav-lookup");
-
-    const favLabelEl = document.getElementById("fav-label");
-    let labelTouched = false;
-    favLabelEl.addEventListener("input", () => { labelTouched = favLabelEl.value !== ""; });
-
-    document.getElementById("fav-code").addEventListener("input", (e) => {
-      const code = e.target.value.trim();
-      lookedUpStop = null;
-      clearTimeout(lookupTimer);
-      if (!labelTouched) favLabelEl.value = "";
-
-      if (!code) {
-        favLookupEl.textContent = "";
-        return;
-      }
-
-      lookupTimer = setTimeout(async () => {
-        favLookupEl.textContent = "Looking up…";
-        try {
-          const res = await fetch(`${API_URL}/stop?code=${encodeURIComponent(code)}`);
-          if (res.status === 404) {
-            favLookupEl.textContent = "No bus stop found with that code.";
-            return;
-          }
-          if (!res.ok) throw new Error(`API error ${res.status}`);
-          const stop = await res.json();
-          lookedUpStop = stop;
-          favLookupEl.textContent = `${stop.Description} · ${stop.RoadName}`;
-          if (!labelTouched) favLabelEl.value = `${stop.Description} · ${stop.RoadName}`;
-        } catch (err) {
-          favLookupEl.textContent = `Lookup failed: ${err.message}`;
-        }
-      }, 500);
-    });
-
-    document.getElementById("fav-add").addEventListener("click", () => {
-      const codeInput = document.getElementById("fav-code");
-      const labelInput = document.getElementById("fav-label");
-      const code = codeInput.value.trim();
-      if (!code) return;
-
-      const description = lookedUpStop && lookedUpStop.BusStopCode === code ? lookedUpStop.Description : "";
-      const roadName = lookedUpStop && lookedUpStop.BusStopCode === code ? lookedUpStop.RoadName : "";
-      addFavorite(code, labelInput.value.trim(), description, roadName);
-
-      codeInput.value = "";
-      labelInput.value = "";
-      favLookupEl.textContent = "";
-      lookedUpStop = null;
-      labelTouched = false;
-    });
-
-    const searchInput = document.getElementById("search-q");
-    const searchStatus = document.getElementById("search-status");
-    const searchResults = document.getElementById("search-results");
     let searchTimer = null;
     let searchSeq = 0;
-    const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-
-    searchInput.addEventListener("input", () => {
-      const q = searchInput.value.trim();
+    function showTab(name) {
+      tab = name;
       clearTimeout(searchTimer);
-      if (q.length < 2) {
-        searchStatus.textContent = "";
-        searchResults.innerHTML = "";
-        return;
-      }
+      searchSeq++;
+      $("search-q").value = "";
+      searchStops = [];
+      document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+      showPanel(name);
+      render();
+      if (name !== "favorites" && !nearbyStops.length) findNearby();
+      if (name === "map") showMap();
+    }
+    document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
+
+    $("search-q").addEventListener("input", () => {
+      const q = $("search-q").value.trim();
+      clearTimeout(searchTimer);
+      const seq = ++searchSeq;
+      if (q.length < 2) { searchStops = []; showPanel(tab); render(); if (tab === "map") showMap(); return; }
+      showPanel("search");
       searchTimer = setTimeout(async () => {
-        const seq = ++searchSeq;
-        searchStatus.textContent = "Searching…";
+        $("search-status").textContent = "Searching…";
         try {
-          const res = await fetch(`${API_URL}/search?q=${encodeURIComponent(q)}`);
-          if (!res.ok) throw new Error(`API error ${res.status}`);
-          const { stops } = await res.json();
+          const { stops } = await api(`/search?q=${encodeURIComponent(q)}`);
           if (seq !== searchSeq) return;
-          searchStatus.textContent = stops.length ? `${stops.length}${stops.length === 30 ? "+" : ""} stops found` : "No bus stops found.";
-          searchResults.innerHTML = stops
-            .map((s) => `
-        <li data-code="${esc(s.BusStopCode)}">
-          <button class="star-btn" data-action="star" data-code="${esc(s.BusStopCode)}"
-            data-description="${esc(s.Description)}" data-road="${esc(s.RoadName)}">${isFavorite(s.BusStopCode) ? "★" : "☆"}</button>
-          <span class="code">${esc(s.BusStopCode)}</span><br/>
-          ${esc(s.Description)} (${esc(s.RoadName)})
-          <div class="arrivals" id="search-arrivals-${esc(s.BusStopCode)}">Tap to load arrivals</div>
-        </li>`)
-            .join("");
-          searchResults.querySelectorAll("li").forEach((li) => {
-            li.addEventListener("click", (e) => {
-              if (e.target.dataset.action === "star") return;
-              loadArrivals(li.dataset.code, `search-arrivals-${li.dataset.code}`);
-            });
-          });
-          searchResults.querySelectorAll('[data-action="star"]').forEach((btn) => {
-            btn.addEventListener("click", (e) => {
-              e.stopPropagation();
-              addFavorite(btn.dataset.code, `${btn.dataset.description} · ${btn.dataset.road}`, btn.dataset.description, btn.dataset.road);
-              btn.textContent = "★";
-            });
-          });
-        } catch (err) {
-          if (seq === searchSeq) searchStatus.textContent = `Search failed: ${err.message}`;
+          searchStops = stops;
+          $("search-status").textContent = stops.length ? `${stops.length}${stops.length === 30 ? "+" : ""} stops found` : "No bus stops found.";
+          render();
+        } catch (e) {
+          if (seq === searchSeq) $("search-status").textContent = `Search failed: ${e.message}`;
         }
       }, 400);
     });
 
-    locateButton.addEventListener("click", () => {
-      if (!navigator.geolocation) {
-        statusEl.textContent = "Geolocation is not supported by this browser.";
-        return;
+    // ---- rename
+    function startRename(code) {
+      editingCode = code;
+      renderFavorites();
+      const input = $("rename");
+      input.focus();
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") input.blur();
+        if (e.key === "Escape") { editingCode = null; renderFavorites(); }
+      });
+      input.addEventListener("blur", () => {
+        if (editingCode !== code) return;
+        const list = getFavorites();
+        const f = list.find((x) => x.code === code);
+        if (f) { f.label = input.value.trim(); saveFavorites(list); }
+        editingCode = null;
+        // wait, so a tap that caused the blur still reaches its button
+        setTimeout(renderFavorites, 200);
+      });
+    }
+
+    // ---- clicks
+    document.addEventListener("click", (e) => {
+      const el = e.target.closest("[data-action]");
+      if (!el) return;
+      const { action, code } = el.dataset;
+      if (action === "reload") loadArrivals(code);
+      if (action === "rename" && editingCode !== code) startRename(code);
+      if (action === "remove") { removeFavorite(code); render(); }
+      if (action === "undo") { undoRemove(); render(); }
+      if (action === "star") {
+        if (isFavorite(code)) removeFavorite(code);
+        else addFavorite([...searchStops, ...nearbyStops].find((s) => s.BusStopCode === code));
+        render();
       }
-
-      locateButton.disabled = true;
-      statusEl.textContent = "Getting your location…";
-      resultsEl.innerHTML = "";
-
-      navigator.geolocation.getCurrentPosition(
-        (position) => {
-          const { latitude, longitude } = position.coords;
-          findNearbyStops(latitude, longitude);
-        },
-        (err) => {
-          statusEl.textContent = `Location error: ${err.message}`;
-          locateButton.disabled = false;
-        },
-        { enableHighAccuracy: true, timeout: 10000 }
-      );
+    });
+    $("locate").addEventListener("click", findNearby);
+    $("sort-near").addEventListener("click", async () => {
+      $("sort-near").disabled = true;
+      try { await getLocation(); } catch (e) { $("sort-near").textContent = `Location unavailable: ${e.message}`; return; }
+      $("sort-near").disabled = false;
+      render();
     });
 
-    async function findNearbyStops(lat, lon) {
-      statusEl.textContent = "Searching for nearby stops…";
-      try {
-        const url = `${API_URL}/nearby?lat=${lat}&lon=${lon}&radius=0.5`;
-        const res = await fetch(url);
-        if (!res.ok) throw new Error(`API error ${res.status}`);
-        const data = await res.json();
-        lastStops = data.stops;
-        lastUserLocation = { lat, lon };
-        renderStops(data.stops);
-        if (currentView === "map") renderMapMarkers();
-      } catch (e) {
-        statusEl.textContent = `Failed to load bus stops: ${e.message}`;
-      } finally {
-        locateButton.disabled = false;
-      }
+    // ---- start
+    render();
+    backfill();
+    // Sort by distance straight away if location was already allowed; never prompt on load.
+    if (navigator.permissions && navigator.geolocation) {
+      navigator.permissions.query({ name: "geolocation" })
+        .then((p) => (p.state === "granted" ? getLocation().then(() => { if (!editingCode) render(); }) : null))
+        .catch(() => {});
     }
-
-    function renderStops(stops) {
-      if (!stops.length) {
-        statusEl.textContent = "No bus stops found nearby.";
-        resultsEl.innerHTML = "";
-        return;
-      }
-      statusEl.textContent = `Found ${stops.length} stop(s):`;
-      resultsEl.innerHTML = stops
-        .map(
-          (s) => `
-        <li data-code="${s.BusStopCode}">
-          <button class="star-btn" data-action="star" data-code="${s.BusStopCode}"
-            data-description="${s.Description}" data-road="${s.RoadName}">${isFavorite(s.BusStopCode) ? "★" : "☆"}</button>
-          <span class="code">${s.BusStopCode}</span>
-          <span class="dist">${s.Distance} m</span><br/>
-          ${s.Description} (${s.RoadName})
-          <div class="arrivals" id="arrivals-${s.BusStopCode}">Tap to load arrivals</div>
-        </li>`
-        )
-        .join("");
-
-      resultsEl.querySelectorAll("li").forEach((li) => {
-        li.addEventListener("click", (e) => {
-          if (e.target.dataset.action === "star") return;
-          loadArrivals(li.dataset.code, `arrivals-${li.dataset.code}`);
-        });
-      });
-
-      resultsEl.querySelectorAll('[data-action="star"]').forEach((btn) => {
-        btn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          addFavorite(btn.dataset.code, "", btn.dataset.description, btn.dataset.road);
-          btn.textContent = "★";
-        });
-      });
-    }
-
-    async function loadArrivals(busStopCode, targetElId) {
-      const el = document.getElementById(targetElId);
-      if (!el) return;
-      el.textContent = "Loading arrivals…";
-      try {
-        const url = `${API_URL}/arrival?busStopCode=${busStopCode}`;
-        const res = await fetch(url);
-        if (!res.ok) throw new Error(`API error ${res.status}`);
-        const data = await res.json();
-        const services = data.Services || [];
-        if (!services.length) {
-          el.textContent = "No buses currently serving this stop.";
-          return;
-        }
-        el.innerHTML = services
-          .map((svc) => {
-            const mins = minutesUntil(svc.NextBus && svc.NextBus.EstimatedArrival);
-            return `${svc.ServiceNo}: ${mins}`;
-          })
-          .join(" &nbsp;|&nbsp; ");
-      } catch (e) {
-        el.textContent = `Failed to load arrivals: ${e.message}`;
-      }
-    }
-
-    function minutesUntil(isoString) {
-      if (!isoString) return "N/A";
-      const diffMs = new Date(isoString) - new Date();
-      const mins = Math.round(diffMs / 60000);
-      return mins < 1 ? "Arriving" : `${mins} min`;
-    }
-
-    renderFavorites();
   </script>
 </body>
 </html>
