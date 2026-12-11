@@ -49,6 +49,14 @@
             mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='120'%3E%3Cpath d='M0 120V74h34V52h40v68h14V92a16 16 0 0 1 32 0v28h8V30h46v90h12V66h30V44h22v76h16V96a14 14 0 0 1 28 0v24h10V58h52v62h12V84h30v36h8V100a12 12 0 0 1 24 0v20z'/%3E%3C/svg%3E") repeat-x bottom left; }
   .road3d, .road { position: relative; display: block; width: 100%; -webkit-mask: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent); mask: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent); }
   .road3d { height: 150px; }
+  .board { position: relative; z-index: 1; width: min(25rem, calc(100% - 2rem)); margin: 0 auto 0.25rem; padding: 0.55rem 0.7rem 0.7rem; border-radius: 0.8rem; background: #0f1a17; color: #e7f1ed; box-shadow: 0 10px 25px rgba(0,0,0,.18); font-variant-numeric: tabular-nums; }
+  .board-head { display: flex; align-items: baseline; gap: 0.5rem; font-size: 0.85rem; }
+  .board-head span { color: #9db3aa; }
+  .board-head em { margin-left: auto; font-style: normal; font-size: 0.68rem; letter-spacing: 0.08em; text-transform: uppercase; color: #9db3aa; border: 1px solid #2b3a35; border-radius: 1rem; padding: 0 0.5rem; }
+  .board ol { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.4rem; margin-top: 0.45rem; padding: 0; list-style: none; }
+  .board li { display: flex; flex-direction: column; align-items: center; padding: 0.25rem 0; border-radius: 0.45rem; background: #1b2a25; font-size: 0.9rem; }
+  .board li span { color: #93c5fd; font-size: 0.82rem; font-weight: 600; }
+  .board li.soon span { color: #fbbf24; }
   .road { height: 114px; }
   /* Six buses, 290 units apart, share one 1740-unit loop. They drive right to left, showing the door side. */
   .road .bus { animation: drive 24s linear infinite; animation-delay: calc(var(--i) * -4s); }
@@ -226,6 +234,7 @@ python3 local_server.py</code></pre>
     buttons.forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
   }));
 </script>
+<script src="schedule.js"></script>
 <script src="buses.js"></script>
 </body>
 </html>

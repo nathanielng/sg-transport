@@ -3,6 +3,7 @@
 // The liveries are only loosely inspired by Singapore buses: no logos or operator names.
 (async () => {
   const road = document.querySelector(".road");
+  const { busAt, LOOP } = globalThis.demoSchedule;
   let THREE, renderer;
   try {
     THREE = await import("https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js");
@@ -13,8 +14,7 @@
 
   const PX_PER_METRE = 15;
   const HEIGHT_PX = 150;
-  const GAP = 22;          // metres from one bus to the next
-  const SPEED = 5.5;       // metres per second
+  const STOP_X = -0.5;     // where the front of a bus halts, in metres from the middle of the street
   // Proportions measured from photographs: length by number of decks.
   const LENGTH = { 1: 13.4, 2: 13.8 };
   const WIDTH = 2.55;
@@ -25,10 +25,12 @@
     yellow: { top: "#f0b62f", mid: "#fbf3da", low: "#8c5a16" },
     green:  { top: "#58ad4f", mid: "#e9f5e4", low: "#25653a" },
   };
+  // Made-up service numbers for the demo stop
   const FLEET = [
-    ["coral", 2, "35"], ["yellow", 1, "77"], ["green", 2, "36"],
-    ["coral", 1, "14"], ["yellow", 2, "174"], ["green", 1, "7"],
+    ["coral", 2, "D7"], ["yellow", 1, "D15"], ["green", 2, "D42"], ["coral", 1, "D3"],
+    ["yellow", 2, "D88"], ["green", 1, "D21"], ["coral", 2, "D54"], ["yellow", 1, "D9"],
   ];
+  const STOP_CODE = "00000";
 
   const flat = (color) => new THREE.MeshLambertMaterial({ color });
   const dark = flat("#17191d");
@@ -270,7 +272,7 @@
   const buses = FLEET.map(makeBus);
   buses.forEach((bus) => scene.add(bus));
 
-  const loop = GAP * FLEET.length;
+  const loop = LOOP;
   const roadMaterial = new THREE.MeshBasicMaterial();
   const lineMaterial = new THREE.MeshBasicMaterial();
   const flatPlane = (w, d, material, x, y, z) => {
@@ -282,10 +284,25 @@
   flatPlane(loop * 2, 5.4, roadMaterial, 0, -0.01, 0);
   for (let x = -loop; x < loop; x += 3) flatPlane(1.5, 0.14, lineMaterial, x, 0, 2.2);
 
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.6), flat("#6b7280"));
-  pole.position.set(16, 1.3, 2.9);   // on the near kerb, so buses pass behind it
-  const sign = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.7, 0.12), flat("#f59e0b"));
-  sign.position.set(16, 2.9, 2.9);
+  // The bus stop, on the near kerb just ahead of where the buses halt, so they pass behind it.
+  const POLE_X = STOP_X - 1.8;
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 4), flat("#6b7280"));
+  pole.position.set(POLE_X, 2, 2.9);
+  const sign = painted(1.92, 0, 1.44, (g) => {
+    g.scale(1.6, 1.6);
+    box(g, 0, 0, 1.2, 0.9, 0.12, "#f59e0b");
+    box(g, 0.08, 0.08, 1.04, 0.38, 0.05, "#ffffff");
+    g.save();
+    g.scale(0.01, -0.01);            // draw text in centimetres, the right way up
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.font = "700 26px system-ui, sans-serif";
+    g.fillStyle = "#1f2937";
+    g.fillText(STOP_CODE, 60, -27);
+    g.fillText("BUS STOP", 60, -68);
+    g.restore();
+  });
+  sign.position.set(POLE_X, 4.55, 2.98);
   scene.add(pole, sign);
 
   // An oblique view: the camera stays level, so the road is horizontal, and everything is sheared
@@ -308,6 +325,33 @@
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   road.after(canvas);
 
+  // The simulated arrivals screen above the stop, driven by the same timetable as the buses.
+  const screen = document.createElement("div");
+  screen.className = "board";
+  screen.setAttribute("aria-hidden", "true");
+  screen.innerHTML = `<div class="board-head"><b>Demo Stop</b> <span>${STOP_CODE}</span><em>Simulated</em></div><ol></ol>`;
+  const rows = [0, 1, 2, 3].map(() => {
+    const row = document.createElement("li");
+    row.append(document.createElement("b"), document.createElement("span"));
+    screen.querySelector("ol").append(row);
+    return row;
+  });
+  canvas.before(screen);
+
+  function showArrivals(states) {
+    states
+      .map((state, i) => ({ ...state, route: FLEET[i][2] }))
+      .sort((x, y) => x.eta - y.eta)
+      .slice(0, rows.length)
+      .forEach((bus, i) => {
+        const when = bus.atStop ? "Arr" : `${Math.ceil(bus.eta)} s`;
+        const [route, time] = rows[i].children;
+        if (route.textContent !== bus.route) route.textContent = bus.route;
+        if (time.textContent !== when) time.textContent = when;
+        rows[i].classList.toggle("soon", bus.atStop || bus.eta <= 5);
+      });
+  }
+
   function resize() {
     const width = canvas.parentElement.clientWidth - 2 * parseFloat(getComputedStyle(canvas.parentElement).paddingLeft);
     renderer.setSize(width, HEIGHT_PX);
@@ -325,14 +369,19 @@
   }
 
   function draw(seconds) {
-    buses.forEach((bus, i) => {
-      const travelled = seconds * SPEED;
-      bus.position.x = ((((i * GAP - travelled + loop / 2) % loop) + loop) % loop) - loop / 2;
-      for (const w of bus.userData.wheels) w.rotation.z = (w.rotation.y ? -1 : 1) * (travelled / WHEEL);
+    const states = buses.map((bus, i) => {
+      const state = busAt(i, seconds);
+      let front = STOP_X - state.past;          // they drive towards -x
+      if (front < -loop / 2) front += loop;     // far off screen: come round again from the right
+      bus.position.x = front + LENGTH[FLEET[i][1]] / 2;
+      for (const w of bus.userData.wheels) w.rotation.z = (w.rotation.y ? -1 : 1) * (state.driven / WHEEL);
+      return state;
     });
+    showArrivals(states);
     renderer.render(scene, camera);
   }
 
+  const STILL = 0.5;       // a moment with a bus standing at the stop
   const still = window.matchMedia("(prefers-reduced-motion: reduce)");
   let visible = true;
   let frame = 0;
@@ -344,12 +393,12 @@
   function update() {
     cancelAnimationFrame(frame);
     if (visible && !still.matches) frame = requestAnimationFrame(tick);
-    else draw(1.5);
+    else draw(STILL);
   }
 
   theme();
   resize();
-  draw(1.5);
+  draw(STILL);
   road.style.display = "none";
   window.addEventListener("resize", () => { resize(); update(); });
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { theme(); update(); });
