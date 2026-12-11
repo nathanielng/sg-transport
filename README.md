@@ -7,8 +7,6 @@ Find Singapore bus stops and check live bus arrivals, using the LTA DataMall API
 
 [Project page](https://nathanielng.github.io/sg-transport/)
 
-**This GitHub repository is the source of truth.** A push to `main` deploys the web app.
-
 ## Web app (AWS)
 
 | Favorites | Nearby | Map |
@@ -99,7 +97,7 @@ Open the address in the `AppUrl` output.
 
 The stack owns `bus/index.html` and the icon in the bucket, so deleting the stack deletes them.
 
-### Pipeline
+### Pipeline (optional)
 
 `pipeline.yaml` creates a CodePipeline, CodeBuild project, artifact bucket and IAM roles. A push to `main` on GitHub builds the template and deploys the app stack.
 
