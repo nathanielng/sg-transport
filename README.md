@@ -11,7 +11,8 @@ Find Singapore bus stops and check live bus arrivals, using the LTA DataMall API
 
 - A search box at the top finds stops by road name, description or code, including short forms such as "C'wealth"
 - **Favorites** tab: stops within 250 m of each other are grouped, nearest group first. Tap a name to rename it; removal can be undone
-- **Nearby** and **Map** tabs show stops within 500 m of you
+- **Nearby** tab: stops within 500 m of you, with your favorites in their own section
+- **Map** tab: pins for nearby stops, plus amber star pins for all your favorites. Tap a pin for arrivals and to add or remove a favorite
 - Favorites and the light/dark theme stay in the browser's `localStorage`
 - Has an iPhone home screen icon
 

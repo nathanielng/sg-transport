@@ -27,15 +27,16 @@
     --toggle-bg: #e5e5e5;
     --toggle-text: #333;
     --danger: #c0392b;
+    --svc: #065f46; --svc-bg: #d1fae5; --eta: #1d4ed8; --soon: #c2410c; --chip: #f3f4f6;
   }
   @media (prefers-color-scheme: dark) {
     :root { color-scheme: dark; --bg: #16181c; --text: #e8e8e8; --text-muted: #a0a0a0; --text-faint: #808080;
-      --border: #333; --input-border: #444; --accent: #5b8fe0; --accent-text: #ffffff; --toggle-bg: #2a2c30; --toggle-text: #ccc; --danger: #e0685a; }
+      --border: #333; --input-border: #444; --accent: #5b8fe0; --accent-text: #ffffff; --toggle-bg: #2a2c30; --toggle-text: #ccc; --danger: #e0685a; --svc: #a7f3d0; --svc-bg: #064e3b; --eta: #93c5fd; --soon: #fdba74; --chip: #23262c; }
   }
   :root[data-theme="dark"] {
     color-scheme: dark;
     --bg: #16181c; --text: #e8e8e8; --text-muted: #a0a0a0; --text-faint: #808080;
-    --border: #333; --input-border: #444; --accent: #5b8fe0; --accent-text: #ffffff; --toggle-bg: #2a2c30; --toggle-text: #ccc; --danger: #e0685a;
+    --border: #333; --input-border: #444; --accent: #5b8fe0; --accent-text: #ffffff; --toggle-bg: #2a2c30; --toggle-text: #ccc; --danger: #e0685a; --svc: #a7f3d0; --svc-bg: #064e3b; --eta: #93c5fd; --soon: #fdba74; --chip: #23262c;
   }
   * { box-sizing: border-box; }
   body { font-family: -apple-system, system-ui, sans-serif; margin: 0 auto; max-width: 480px; background: var(--bg); color: var(--text);
@@ -56,13 +57,28 @@
   .sub { font-size: 0.8rem; color: var(--text-muted); }
   .icon-btn { flex: none; width: 2.5rem; height: 2.5rem; padding: 0; display: grid; place-items: center; background: var(--toggle-bg); color: var(--accent); font-size: 1.15rem; }
   .icon-btn.danger { color: var(--danger); }
-  .arrivals { margin-top: 0.3rem; font-size: 0.9rem; }
+  .arrivals { margin-top: 0.4rem; font-size: 0.9rem; }
   .arrivals:empty { display: none; }
+  .etas { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.4rem, 1fr)); gap: 0.3rem; }
+  .eta { display: flex; align-items: center; gap: 0.35rem; padding: 0.2rem; border-radius: 0.4rem; background: var(--chip); white-space: nowrap; }
+  .eta b { min-width: 2.7rem; text-align: center; padding: 0.05rem 0.2rem; border-radius: 0.3rem; background: var(--svc-bg); color: var(--svc); }
+  .eta span { color: var(--eta); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .eta span small { font-weight: 400; opacity: 0.7; }
+  .eta span.soon { color: var(--soon); }
   .note { margin: 0.75rem 0; color: var(--text-muted); font-size: 0.9rem; }
   .wide { width: 100%; padding: 0.7rem; margin-top: 0.75rem; }
   [hidden] { display: none !important; }
   #map { height: calc(100vh - 13.5rem); height: calc(100dvh - 13.5rem - env(safe-area-inset-bottom)); border-radius: 0.5rem; }
-  .popup-arrivals { margin-top: 0.35rem; font-size: 0.85rem; }
+  .pin { background: none; border: none; }
+  .pin svg { display: block; filter: drop-shadow(0 2px 2px rgba(0,0,0,.4)); transform-origin: 50% 100%; transition: transform .12s; }
+  .pin.open svg { transform: scale(1.25); }
+  .me { width: 16px; height: 16px; border-radius: 50%; background: #2563eb; border: 3px solid #fff; box-shadow: 0 0 0 6px rgba(37,99,235,.25); }
+  .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--bg); color: var(--text); }
+  .leaflet-popup-content { margin: 0.7rem; width: 220px !important; }
+  .popup-head { display: flex; align-items: flex-start; gap: 0.5rem; padding-right: 0.8rem; }
+  .popup-head > div { flex: 1; }
+  .popup-arrivals { margin-top: 0.45rem; font-size: 0.85rem; max-height: 9rem; overflow-y: auto; }
+  .popup-arrivals .etas { grid-template-columns: 1fr 1fr; }
   nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1000; display: flex; justify-content: center; background: var(--bg);
     border-top: 1px solid var(--border); padding-bottom: env(safe-area-inset-bottom); }
   nav button { flex: 1; max-width: 160px; padding: 0.55rem 0; background: none; color: var(--text-muted); font-size: 0.8rem; }
@@ -108,7 +124,7 @@
     <section id="panel-nearby" hidden>
       <button id="locate" class="wide">Refresh my location</button>
       <div id="status" class="note"></div>
-      <ul id="results"></ul>
+      <div id="results"></div>
     </section>
     <section id="panel-map" hidden>
       <div id="map-status" class="note"></div>
@@ -281,9 +297,11 @@
     function stopRow(s) {
       const code = s.BusStopCode;
       const sub = [s.RoadName, code, distanceText(s.Distance != null ? s.Distance : fromMe(s.Latitude, s.Longitude))].filter(Boolean).join(" · ");
-      const fav = isFavorite(code);
+      const saved = getFavorites().find((f) => f.code === code);
+      const fav = !!saved;
+      const custom = saved ? customName(saved) : "";
       return `<li><div class="row">
-          <div class="row-text" data-action="reload" data-code="${esc(code)}"><span class="name">${esc(s.Description)}</span><div class="sub">${esc(sub)}</div></div>
+          <div class="row-text" data-action="reload" data-code="${esc(code)}"><span class="name">${esc(custom || s.Description)}</span><div class="sub">${esc(custom ? `${s.Description} · ${sub}` : sub)}</div></div>
           ${button("reload", code, "Reload arrivals", reloadSvg)}
           ${button("star", code, fav ? "Remove favorite" : "Add favorite", fav ? "★" : "☆")}
         </div>${arrivalsDiv(code)}</li>`;
@@ -291,22 +309,28 @@
 
     function render() {
       renderFavorites();
-      $("results").innerHTML = nearbyStops.map(stopRow).join("");
+      const list = (stops) => `<ul>${stops.map(stopRow).join("")}</ul>`;
+      const mine = nearbyStops.filter((s) => isFavorite(s.BusStopCode));
+      const others = nearbyStops.filter((s) => !isFavorite(s.BusStopCode));
+      $("results").innerHTML = mine.length
+        ? `<h2>★ Favorites nearby</h2>${list(mine)}${others.length ? `<h2>Other stops</h2>${list(others)}` : ""}`
+        : list(others);
       $("search-results").innerHTML = searchStops.map(stopRow).join("");
+      updatePins();
     }
 
     // ---- arrivals
-    function minutesUntil(iso) {
-      if (!iso) return "N/A";
+    function eta(iso) {
+      if (!iso) return '<span>–</span>';
       const mins = Math.round((new Date(iso) - new Date()) / 60000);
-      return mins < 1 ? "Arriving" : `${mins} min`;
+      return mins < 1 ? '<span class="soon">Arr</span>' : `<span${mins <= 2 ? ' class="soon"' : ""}>${mins} <small>min</small></span>`;
     }
     async function arrivalsHtml(code) {
       try {
         const services = (await api(`/arrival?busStopCode=${encodeURIComponent(code)}`)).Services || [];
-        return services.length
-          ? services.map((v) => `${esc(v.ServiceNo)}: ${minutesUntil(v.NextBus && v.NextBus.EstimatedArrival)}`).join(" &nbsp;|&nbsp; ")
-          : "No buses currently serving this stop.";
+        if (!services.length) return "No buses currently serving this stop.";
+        services.sort((a, b) => a.ServiceNo.localeCompare(b.ServiceNo, undefined, { numeric: true }));
+        return `<div class="etas">${services.map((v) => `<div class="eta"><b>${esc(v.ServiceNo)}</b>${eta(v.NextBus && v.NextBus.EstimatedArrival)}</div>`).join("")}</div>`;
       } catch (e) {
         return `Failed to load arrivals: ${esc(e.message)}`;
       }
@@ -356,6 +380,61 @@
     let leafletPromise = null;
     let map = null;
     let markers = [];
+    let stopMarkers = [];          // { stop, marker, star }
+    function pinIcon(fav) {
+      const fill = fav ? "#f59e0b" : "#047857";
+      const glyph = fav
+        ? '<path fill="#fff" d="M16 7.5l2.5 5.1 5.6.8-4 4 .9 5.6-5-2.7-5 2.7.9-5.6-4-4 5.6-.8z"/>'
+        : '<rect x="9.500" y="8" width="13" height="14" rx="3" fill="#fff"/><rect x="11.500" y="10.500" width="9" height="5" rx="1" fill="#047857"/><circle cx="12.800" cy="19" r="1.300" fill="#047857"/><circle cx="19.200" cy="19" r="1.300" fill="#047857"/>';
+      return L.divIcon({ className: `pin${fav ? " fav" : ""}`, iconSize: [32, 40], iconAnchor: [16, 40], popupAnchor: [0, -38],
+        html: `<svg width="32" height="40" viewBox="0 0 32 40" aria-hidden="true"><path d="M16 39C16 39 2 25 2 15a14 14 0 0 1 28 0c0 10-14 24-14 24z" fill="${fill}" stroke="#fff" stroke-width="2"/>${glyph}</svg>` });
+    }
+    function paintStar(button, fav) {
+      button.textContent = fav ? "★" : "☆";
+      button.title = fav ? "Remove favorite" : "Add favorite";
+      button.setAttribute("aria-label", button.title);
+    }
+    function updatePins() {
+      stopMarkers.forEach((m) => {
+        const fav = isFavorite(m.stop.BusStopCode);
+        paintStar(m.star, fav);
+        if (m.fav !== fav) {
+          m.fav = fav;
+          m.marker.setIcon(pinIcon(fav));
+          if (m.marker.isPopupOpen()) m.marker.getElement().classList.add("open");
+        }
+      });
+    }
+    // Leaflet stops clicks inside popups from reaching the document, so the popup has its own handler.
+    function addStopMarker(stop) {
+      const code = stop.BusStopCode;
+      const fav = isFavorite(code);
+      const saved = getFavorites().find((f) => f.code === code);
+      const distance = distanceText(stop.Distance != null ? stop.Distance : fromMe(stop.Latitude, stop.Longitude));
+      const box = document.createElement("div");
+      box.innerHTML = `<div class="popup-head"><div><strong>${esc((saved && customName(saved)) || stop.Description)}</strong>
+          <div class="sub">${esc([stop.RoadName, code, distance].filter(Boolean).join(" · "))}</div></div>
+          <button class="icon-btn" type="button"></button></div><div class="popup-arrivals"></div>`;
+      const star = box.querySelector("button");
+      paintStar(star, fav);
+      star.addEventListener("click", () => {
+        if (isFavorite(code)) removeFavorite(code);
+        else addFavorite(stop);
+        render();
+      });
+      const marker = L.marker([stop.Latitude, stop.Longitude], { icon: pinIcon(fav), title: stop.Description, zIndexOffset: fav ? 500 : 0 }).addTo(map);
+      marker.bindPopup(box);
+      marker.on("popupopen", async () => {
+        marker.getElement().classList.add("open");
+        const target = box.querySelector(".popup-arrivals");
+        target.textContent = "Loading arrivals…";
+        target.innerHTML = await arrivalsHtml(code);
+        marker.getPopup().update();
+      });
+      marker.on("popupclose", () => marker.getElement() && marker.getElement().classList.remove("open"));
+      markers.push(marker);
+      stopMarkers.push({ stop, marker, star, fav });
+    }
     function loadLeaflet() {
       if (leafletPromise) return leafletPromise;
       leafletPromise = new Promise((resolve, reject) => {
@@ -384,18 +463,17 @@
       if (!map) return;
       markers.forEach((m) => map.removeLayer(m));
       markers = [];
-      if (userLocation) markers.push(L.circleMarker([userLocation.lat, userLocation.lon], { radius: 6, color: "#0b6efd", fillColor: "#0b6efd", fillOpacity: 0.8 }).addTo(map));
-      const popup = (s, html) => `<strong>${esc(s.BusStopCode)}</strong> &middot; ${s.Distance} m<br/>${esc(s.Description)} (${esc(s.RoadName)})<div class="popup-arrivals">${html}</div>`;
-      nearbyStops.forEach((s) => {
-        const marker = L.marker([s.Latitude, s.Longitude]).addTo(map);
-        marker.bindPopup(popup(s, "Loading arrivals&hellip;"), { maxWidth: 220 });
-        marker.on("popupopen", async (e) => e.popup.setContent(popup(s, await arrivalsHtml(s.BusStopCode))));
-        markers.push(marker);
-      });
+      stopMarkers = [];
+      if (userLocation) markers.push(L.marker([userLocation.lat, userLocation.lon], { icon: L.divIcon({ className: "pin", html: '<div class="me"></div>', iconSize: [16, 16] }), interactive: false }).addTo(map));
+      nearbyStops.forEach(addStopMarker);
+      // favorites further away are on the map too, without widening the initial view
+      const shown = new Set(nearbyStops.map((s) => s.BusStopCode));
+      getFavorites().filter((f) => f.lat != null && !shown.has(f.code)).forEach((f) =>
+        addStopMarker({ BusStopCode: f.code, Description: f.description, RoadName: f.roadName, Latitude: f.lat, Longitude: f.lon }));
       if (nearbyStops.length) {
         const bounds = L.latLngBounds(nearbyStops.map((s) => [s.Latitude, s.Longitude]));
         if (userLocation) bounds.extend([userLocation.lat, userLocation.lon]);
-        map.fitBounds(bounds, { padding: [30, 30] });
+        map.fitBounds(bounds, { padding: [30, 40] });
       }
     }
 
