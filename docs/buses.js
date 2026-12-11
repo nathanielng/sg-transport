@@ -217,6 +217,35 @@
     return new THREE.CanvasTexture(canvas);
   })();
 
+  // The service number on a tag that rides above the bus, large enough to read from the page.
+  function tag(route) {
+    const canvas = document.createElement("canvas");
+    canvas.width = 340;
+    canvas.height = 200;
+    const g = canvas.getContext("2d");
+    g.fillStyle = "#0f1a17";
+    g.beginPath();
+    g.roundRect(4, 4, 332, 156, 40);
+    g.moveTo(140, 158);
+    g.lineTo(170, 194);
+    g.lineTo(200, 158);
+    g.fill();
+    g.strokeStyle = "#fbbf24";           // an outline, so the tag stands out in dark mode too
+    g.lineWidth = 8;
+    g.beginPath();
+    g.roundRect(6, 6, 328, 152, 38);
+    g.stroke();
+    g.fillStyle = "#fbbf24";
+    g.font = "800 112px system-ui, sans-serif";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText(route, 170, 88);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 8;
+    return new THREE.Mesh(new THREE.PlaneGeometry(2.72, 1.6), new THREE.MeshBasicMaterial({ map: texture, transparent: true }));
+  }
+
   // A bus facing -x (it drives to the left), centred on x = 0.
   function makeBus([colour, decks, route]) {
     const livery = LIVERIES[colour];
@@ -260,6 +289,9 @@
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.y = 0.02;
     bus.add(shadow);
+    const label = tag(route);
+    label.position.set(0, top + 1.25, WIDTH / 2);
+    bus.add(label);
     return bus;
   }
 
@@ -405,6 +437,7 @@
   road.style.display = "none";
   window.addEventListener("resize", () => { resize(); update(); });
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { theme(); update(); });
+  new MutationObserver(() => { theme(); update(); }).observe(document.documentElement, { attributeFilter: ["data-theme"] });
   still.addEventListener("change", update);
   new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; update(); }).observe(canvas);
 })();

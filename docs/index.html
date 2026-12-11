@@ -6,11 +6,20 @@
 <title>Bus Stop Finder: live bus arrivals in Singapore</title>
 <meta name="description" content="A small, self-hosted web app for finding Singapore bus stops and checking live arrivals, built on AWS serverless.">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23047857'/%3E%3Crect x='9' y='7' width='14' height='16' rx='3' fill='%23fff'/%3E%3Crect x='11' y='10' width='10' height='6' rx='1' fill='%23047857'/%3E%3Ccircle cx='12.5' cy='20' r='1.4' fill='%23047857'/%3E%3Ccircle cx='19.5' cy='20' r='1.4' fill='%23047857'/%3E%3C/svg%3E">
+<script>
+  // Apply a saved choice before the page is drawn, to avoid a flash of the other theme.
+  try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
 <style>
   :root { --bg: #f7faf8; --card: #fff; --text: #10231c; --muted: #52665e; --line: #dbe7e1; --green: #047857; --green-soft: #d1fae5; --amber: #f59e0b; --road: #cbd5d0; --tint: #eef5f1; --skyline: #e3eee8; --glow: #fdf0d5; }
+  /* Follows the system unless the visitor picks a theme with the header button. */
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #0f1614; --card: #17211e; --text: #e7f1ed; --muted: #9db3aa; --line: #26332f; --green: #34d399; --green-soft: #0b3b2e; --road: #2b3a35; --tint: #121b18; --skyline: #18241f; --glow: #2a2413; }
+    :root:not([data-theme="light"]) { --bg: #0f1614; --card: #17211e; --text: #e7f1ed; --muted: #9db3aa; --line: #26332f; --green: #34d399; --green-soft: #0b3b2e; --road: #2b3a35; --tint: #121b18; --skyline: #18241f; --glow: #2a2413; }
   }
+  :root[data-theme="dark"] { --bg: #0f1614; --card: #17211e; --text: #e7f1ed; --muted: #9db3aa; --line: #26332f; --green: #34d399; --green-soft: #0b3b2e; --road: #2b3a35; --tint: #121b18; --skyline: #18241f; --glow: #2a2413; }
+  :root { color-scheme: light dark; }
+  :root[data-theme="light"] { color-scheme: light; }
+  :root[data-theme="dark"] { color-scheme: dark; }
   * { box-sizing: border-box; margin: 0; }
   body { font-family: -apple-system, system-ui, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); line-height: 1.55; }
   a { color: var(--green); }
@@ -22,6 +31,7 @@
   nav a { text-decoration: none; color: var(--muted); }
   nav a:hover { color: var(--green); }
   nav .pill { padding: 0.35rem 0.9rem; border: 1px solid var(--line); border-radius: 2rem; background: var(--card); color: var(--text); font-weight: 600; }
+  .theme { display: grid; place-items: center; width: 2.2rem; height: 2.2rem; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--card); color: var(--text); font-size: 1rem; cursor: pointer; }
   section[id], .band[id] { scroll-margin-top: 4rem; }
   header .wrap { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
   .brand { display: flex; align-items: center; gap: 0.5rem; font-weight: 700; color: var(--text); text-decoration: none; }
@@ -109,6 +119,7 @@
       <a class="section-link" href="#run">Deployment</a>
       <a class="section-link" href="#built">Architecture</a>
       <a class="pill" href="https://github.com/nathanielng/sg-transport">GitHub</a>
+      <button class="theme" type="button"></button>
     </nav>
   </div>
 </header>
@@ -246,6 +257,26 @@ python3 local_server.py</code></pre>
     shot.alt = button.dataset.alt;
     buttons.forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
   }));
+</script>
+<script>
+  const root = document.documentElement, toggle = document.querySelector(".theme");
+  const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
+  const isDark = () => (root.dataset.theme ? root.dataset.theme === "dark" : systemDark.matches);
+  const paintToggle = () => {
+    toggle.textContent = isDark() ? "☀️" : "🌙";
+    toggle.title = isDark() ? "Switch to light mode" : "Switch to dark mode";
+    toggle.setAttribute("aria-label", toggle.title);
+  };
+  toggle.addEventListener("click", () => {
+    const next = isDark() ? "light" : "dark";
+    // Choosing what the system already uses goes back to following the system.
+    const follow = (next === "dark") === systemDark.matches;
+    if (follow) delete root.dataset.theme; else root.dataset.theme = next;
+    try { follow ? localStorage.removeItem("theme") : localStorage.setItem("theme", next); } catch (e) {}
+    paintToggle();
+  });
+  systemDark.addEventListener("change", paintToggle);
+  paintToggle();
 </script>
 <script src="schedule.js"></script>
 <script src="buses.js"></script>
