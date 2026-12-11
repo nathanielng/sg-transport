@@ -377,7 +377,7 @@ Resources:
       FunctionCode: |
         function handler(event) {
           var request = event.request;
-          // Only pages on this site may call the API. Browsers set this header; scripts can fake it.
+          // Only pages on this site may call the API.
           var site = request.headers['sec-fetch-site'];
           if (!site || site.value !== 'same-origin') {
             return { statusCode: 403, statusDescription: 'Forbidden' };

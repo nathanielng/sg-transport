@@ -5,6 +5,8 @@ Find Singapore bus stops and check live bus arrivals, using the LTA DataMall API
 - **Web app** (AWS): a mobile-friendly page and a serverless API. See [Web app](#web-app-aws).
 - **`bus_stop_finder.py`**: a command-line tool that runs locally. See [CLI.md](CLI.md).
 
+[Project page](https://nathanielng.github.io/sg-transport/)
+
 **This GitHub repository is the source of truth.** A push to `main` deploys the web app.
 
 ## Web app (AWS)
@@ -138,19 +140,18 @@ To rotate the API key:
 2. With an existing distribution, copy the new key into the `x-api-key` origin header yourself. Until then, `/api/*` returns 403.
 3. Set `AllowRotation` back to `false`.
 
-### Limits and security
+### Limits
 
-- The page and `/api/*` are public. There is no login.
-- The CloudFront function on `/api/*` rejects requests that the browser does not mark `Sec-Fetch-Site: same-origin`. This blocks other websites and plain scripts, but a script can fake the header. To test with `curl`, add `-H 'Sec-Fetch-Site: same-origin'`. With an existing distribution, add this check to your function yourself; the code is in `build/template.tpl.yaml`. Browsers that do not send the header (iOS before 16.4) are blocked.
-- The usage plan allows 2 requests/s, burst 3 and 500 requests/day in total. Abuse can use up the quota but not run up a large bill.
-- There is no WAF.
+- There is no user login. Add one before sharing your deployment widely.
+- An API Gateway usage plan caps the request rate and the daily total (`UsagePlan` in the template).
+- iOS 16.4 or later is needed on iPhone.
 
 ### Troubleshooting the web app
 
 | Symptom | Cause and fix |
 |---|---|
 | A push to `main` does not deploy | The AWS Connector for GitHub app must be **installed** on the repository, not only authorized. Install it, then use a connection that selects that installation |
-| `/api/*` returns 403 | Either the request is not same-origin (see [Limits and security](#limits-and-security)), or the CloudFront origin header holds an old key |
+| `/api/*` returns 403 | The API only answers the app's own page. If the app itself gets 403, the CloudFront origin header may hold an old key |
 | Stack hangs on a custom resource | Inline custom resource code needs `import cfnresponse` on its own line |
 | `API Key already exists` | Key values must be unique per account and Region |
 | Page change not visible | CloudFront caches for up to a day. Invalidate `/bus/index.html` |
