@@ -29,6 +29,7 @@
   .tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem; margin-top: 0.9rem; }
   .tabs button { font: inherit; font-size: 0.85rem; padding: 0.35rem 0.75rem; border-radius: 2rem; border: 1px solid var(--line); background: var(--card); color: var(--muted); cursor: pointer; }
   .tabs button[aria-pressed="true"] { background: var(--green-soft); color: var(--green); border-color: transparent; font-weight: 600; }
+  .road3d { display: block; width: 100%; height: 150px; }
   .road { display: block; width: 100%; height: 114px; }
   /* Six buses, 290 units apart, share one 1740-unit loop. They drive right to left, showing the door side. */
   .road .bus { animation: drive 24s linear infinite; animation-delay: calc(var(--i) * -4s); }
@@ -181,5 +182,6 @@ python3 local_server.py</code></pre>
     buttons.forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
   }));
 </script>
+<script src="buses.js"></script>
 </body>
 </html>

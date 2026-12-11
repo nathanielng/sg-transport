@@ -1,0 +1,349 @@
+// The animated 3D buses on the landing page, drawn with Three.js.
+// If Three.js or WebGL is unavailable, the SVG buses in the page stay as they are.
+// The liveries are only loosely inspired by Singapore buses: no logos or operator names.
+(async () => {
+  const road = document.querySelector(".road");
+  let THREE, renderer;
+  try {
+    THREE = await import("https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js");
+    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  } catch (e) {
+    return;
+  }
+
+  const PX_PER_METRE = 15;
+  const HEIGHT_PX = 150;
+  const GAP = 21;          // metres from one bus to the next
+  const SPEED = 5.5;       // metres per second
+  const LENGTH = 12;
+  const WIDTH = 2.6;
+  const WHEEL = 0.55;
+
+  const LIVERIES = {
+    coral:  { top: "#e8603c", mid: "#f4f4f2", low: "#7a3585" },
+    yellow: { top: "#f0b62f", mid: "#fbf3da", low: "#8c5a16" },
+    green:  { top: "#58ad4f", mid: "#e9f5e4", low: "#25653a" },
+  };
+  const FLEET = [
+    ["coral", 2, "35"], ["yellow", 1, "77"], ["green", 2, "36"],
+    ["coral", 1, "14"], ["yellow", 2, "174"], ["green", 1, "7"],
+  ];
+
+  const flat = (color) => new THREE.MeshLambertMaterial({ color });
+  const dark = flat("#17191d");
+  const rimMaterial = flat("#c4c9d1");
+
+  // Paint a face of the bus on a canvas. Coordinates are metres, with y measured up from the road.
+  function painted(width, bottom, top, paint) {
+    const scale = 110;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round((top - bottom) * scale);
+    const g = canvas.getContext("2d");
+    g.setTransform(scale, 0, 0, -scale, 0, top * scale);
+    paint(g);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 8;
+    const mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(width, top - bottom),
+      new THREE.MeshLambertMaterial({ map: texture, transparent: true }));
+    mesh.position.y = (top + bottom) / 2;
+    return mesh;
+  }
+
+  function box(g, x, y, w, h, r, fill) {
+    g.fillStyle = fill;
+    g.beginPath();
+    g.roundRect(x, y, w, h, r);
+    g.fill();
+  }
+
+  function polygon(g, fill, points) {
+    g.fillStyle = fill;
+    g.beginPath();
+    points.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+    g.fill();
+  }
+
+  function glass(g, x, y, w, h, r = 0.1) {
+    const shade = g.createLinearGradient(0, y + h, 0, y);
+    shade.addColorStop(0, "#5d7488");
+    shade.addColorStop(0.4, "#263545");
+    shade.addColorStop(1, "#121b25");
+    box(g, x, y, w, h, r, shade);
+  }
+
+  function lettering(g, text, x, y, size) {
+    g.save();
+    g.translate(x, y);
+    g.scale(1, -1);
+    g.fillStyle = "#ffa629";
+    g.font = `700 ${size}px ui-monospace, Menlo, monospace`;
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText(text, 0, 0);
+    g.restore();
+  }
+
+  // The side with the doors. x runs from the front (0) to the back (LENGTH).
+  function side(livery, decks, axles) {
+    const top = decks === 2 ? 4.4 : 3.15;
+    return painted(LENGTH - 0.5, 0.4, top - 0.05, (g) => {
+      g.translate(-0.25, 0);
+      box(g, 0, 0.4, LENGTH, top - 0.45, 0.1, livery.mid);
+      // diagonal sweeps: roof colour towards the back, skirt colour rising behind
+      if (decks === 2) polygon(g, livery.top, [[6.6, 2.35], [9.6, 4.4], [12, 4.4], [12, 2.0], [11.4, 2.35]]);
+      else polygon(g, livery.top, [[8.4, 2.75], [9.6, 3.15], [12, 3.15], [12, 2.75]]);
+      polygon(g, livery.low, [[3.6, 0.4], [8.2, 1.5], [12, 1.5], [12, 0.4]]);
+      box(g, 0, 0.4, LENGTH, 0.22, 0, livery.low);
+      g.fillStyle = livery.top;
+      g.fillRect(0, top - 0.3, LENGTH, 0.25);
+
+      const windows = (y, h, from) => {
+        box(g, from, y - 0.05, LENGTH - 0.35 - from, h + 0.1, 0.14, "#0c0f13");
+        const step = (LENGTH - 0.45 - from) / 7;
+        for (let i = 0; i < 7; i++) glass(g, from + 0.05 + i * step, y, step - 0.07, h);
+      };
+      if (decks === 2) windows(3.0, 0.9, 0.3);
+      windows(1.55, 0.85, 1.7);
+
+      for (const x of decks === 2 ? [0.4, 5.1] : [0.4, 5.4]) {
+        box(g, x, 0.5, 1.2, 1.95, 0.08, "#0c0f13");
+        glass(g, x + 0.07, 0.58, 0.5, 1.8, 0.05);
+        glass(g, x + 0.63, 0.58, 0.5, 1.8, 0.05);
+        g.fillStyle = "#c9ced6";
+        g.fillRect(x + 0.45, 1.1, 0.04, 0.55);
+        g.fillRect(x + 0.72, 1.1, 0.04, 0.55);
+      }
+      for (const x of axles) {
+        g.fillStyle = "#101216";
+        g.beginPath();
+        g.arc(x, WHEEL, WHEEL + 0.14, 0, Math.PI);
+        g.fill();
+      }
+      box(g, LENGTH - 0.42, 0.9, 0.12, 0.5, 0.03, "#e5383b");
+    });
+  }
+
+  function front(livery, decks, route) {
+    const top = decks === 2 ? 4.4 : 3.15;
+    const w = WIDTH - 0.36;
+    return painted(w, 0.4, top - 0.05, (g) => {
+      box(g, 0, 0.4, w, top - 0.45, 0.25, livery.mid);
+      box(g, 0, 0.4, w, 0.5, 0.12, livery.low);
+      if (decks === 2) {
+        box(g, 0.06, 2.95, w - 0.12, 1.2, 0.35, "#0c0f13");
+        glass(g, 0.13, 3.02, w - 0.26, 1.06, 0.3);
+        box(g, 0.06, 2.4, w - 0.12, 0.55, 0.04, "#0c0f13");
+        lettering(g, route, w / 2, 2.67, 0.36);
+        box(g, 0.06, 1.05, w - 0.12, 1.32, 0.45, "#0c0f13");
+        glass(g, 0.13, 1.12, w - 0.26, 1.18, 0.4);
+      } else {
+        box(g, 0.06, 1.05, w - 0.12, 1.9, 0.35, "#0c0f13");
+        glass(g, 0.13, 1.12, w - 0.26, 1.35, 0.3);
+        lettering(g, route, w / 2, 2.7, 0.34);
+      }
+      for (const x of [0.28, 0.5, w - 0.5, w - 0.28]) {
+        g.fillStyle = "#fff6d5";
+        g.beginPath();
+        g.arc(x, 0.98, 0.085, 0, Math.PI * 2);
+        g.fill();
+      }
+      box(g, w / 2 - 0.32, 0.55, 0.64, 0.16, 0.02, "#f2f2f2");
+    });
+  }
+
+  // A horizontal slice of the body with rounded corners, seen from above.
+  function slab(color, y0, y1, inset = 0) {
+    const x = LENGTH / 2 - inset;
+    const z = WIDTH / 2 - inset;
+    const r = 0.22;
+    const s = new THREE.Shape();
+    s.moveTo(-x + r, -z);
+    s.lineTo(x - r, -z);
+    s.quadraticCurveTo(x, -z, x, -z + r);
+    s.lineTo(x, z - r);
+    s.quadraticCurveTo(x, z, x - r, z);
+    s.lineTo(-x + r, z);
+    s.quadraticCurveTo(-x, z, -x, z - r);
+    s.lineTo(-x, -z + r);
+    s.quadraticCurveTo(-x, -z, -x + r, -z);
+    const geometry = new THREE.ExtrudeGeometry(s, { depth: y1 - y0, bevelEnabled: false, curveSegments: 8 });
+    geometry.rotateX(-Math.PI / 2);
+    const mesh = new THREE.Mesh(geometry, flat(color));
+    mesh.position.y = y0;
+    return mesh;
+  }
+
+  function wheel() {
+    const group = new THREE.Group();
+    const disc = (radius, depth, material, z) => {
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, depth, 28), material);
+      mesh.rotation.x = Math.PI / 2;
+      mesh.position.z = z;
+      group.add(mesh);
+    };
+    disc(WHEEL, 0.34, dark, 0);
+    disc(0.33, 0.03, rimMaterial, 0.18);
+    disc(0.11, 0.06, flat("#6b7280"), 0.2);
+    for (let i = 0; i < 6; i++) {       // wheel nuts, so the turning shows
+      const nut = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), dark);
+      nut.position.set(Math.cos((i * Math.PI) / 3) * 0.22, Math.sin((i * Math.PI) / 3) * 0.22, 0.2);
+      group.add(nut);
+    }
+    return group;
+  }
+
+  const shadowTexture = (() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 64;
+    const g = canvas.getContext("2d");
+    const fade = g.createRadialGradient(32, 32, 4, 32, 32, 32);
+    fade.addColorStop(0, "rgba(0,0,0,.4)");
+    fade.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = fade;
+    g.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(canvas);
+  })();
+
+  // A bus facing -x (it drives to the left), centred on x = 0.
+  function makeBus([colour, decks, route]) {
+    const livery = LIVERIES[colour];
+    const top = decks === 2 ? 4.4 : 3.15;
+    const axles = decks === 2 ? [2.35, 8.9, 10.25] : [2.35, 9.4];
+    const bus = new THREE.Group();
+    bus.add(slab(livery.low, 0.4, 0.9), slab(livery.mid, 0.9, top - 0.28), slab(livery.top, top - 0.28, top), slab(livery.top, top, top + 0.06, 0.25));
+    if (decks === 1) {                  // roof air-conditioning unit
+      const unit = new THREE.Mesh(new THREE.BoxGeometry(4, 0.3, 1.8), flat("#d7dce2"));
+      unit.position.set(0.8, top + 0.2, 0);
+      bus.add(unit);
+    }
+
+    const near = side(livery, decks, axles);
+    near.position.z = WIDTH / 2 + 0.012;
+    bus.add(near);
+    const face = front(livery, decks, route);
+    face.rotation.y = -Math.PI / 2;
+    face.position.x = -LENGTH / 2 - 0.012;
+    bus.add(face);
+
+    bus.userData.wheels = [];
+    for (const x of axles) {
+      for (const z of [WIDTH / 2 - 0.12, -(WIDTH / 2 - 0.12)]) {
+        const w = wheel();
+        w.position.set(x - LENGTH / 2, WHEEL, z);
+        if (z < 0) w.rotation.y = Math.PI;
+        bus.add(w);
+        bus.userData.wheels.push(w);
+      }
+    }
+    for (const z of [WIDTH / 2 + 0.28, -(WIDTH / 2 + 0.28)]) {      // mirrors
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.45), dark);
+      arm.position.set(-LENGTH / 2 - 0.12, 2.35, z - Math.sign(z) * 0.2);
+      const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.5, 0.24), dark);
+      mirror.position.set(-LENGTH / 2 - 0.18, 2.15, z);
+      bus.add(arm, mirror);
+    }
+    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(LENGTH + 2, WIDTH + 2), new THREE.MeshBasicMaterial({ map: shadowTexture, transparent: true, depthWrite: false }));
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.y = 0.02;
+    bus.add(shadow);
+    return bus;
+  }
+
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x777777, 2.1));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.2);
+  sun.position.set(-6, 10, 8);
+  scene.add(sun);
+
+  const buses = FLEET.map(makeBus);
+  buses.forEach((bus) => scene.add(bus));
+
+  const loop = GAP * FLEET.length;
+  const roadMaterial = new THREE.MeshBasicMaterial();
+  const lineMaterial = new THREE.MeshBasicMaterial();
+  const flatPlane = (w, d, material, x, y, z) => {
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d), material);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(x, y, z);
+    scene.add(mesh);
+  };
+  flatPlane(loop * 2, 5.4, roadMaterial, 0, -0.01, 0);
+  for (let x = -loop; x < loop; x += 3) flatPlane(1.5, 0.14, lineMaterial, x, 0, 2.2);
+
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.6), flat("#6b7280"));
+  pole.position.set(16, 1.3, 2.9);   // on the near kerb, so buses pass behind it
+  const sign = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.7, 0.12), flat("#f59e0b"));
+  sign.position.set(16, 2.9, 2.9);
+  scene.add(pole, sign);
+
+  // An oblique view: the camera stays level, so the road is horizontal, and everything is sheared
+  // sideways by its depth so that the front of each bus shows next to the door side.
+  const world = new THREE.Group();
+  world.add(...scene.children.filter((child) => !child.isLight));
+  world.matrixAutoUpdate = false;
+  world.matrix.makeShear(0, 0, 0, 0, 0.8, 0);   // x += 0.8 * z
+  scene.add(world);
+
+  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 500);
+  const tilt = 0.11;
+  const target = new THREE.Vector3(0, 2.7, 0);
+  camera.position.set(0, Math.sin(tilt), Math.cos(tilt)).multiplyScalar(120).add(target);
+  camera.lookAt(target);
+
+  const canvas = renderer.domElement;
+  canvas.className = "road3d";
+  canvas.setAttribute("aria-hidden", "true");
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  road.after(canvas);
+
+  function resize() {
+    const width = canvas.parentElement.clientWidth - 2 * parseFloat(getComputedStyle(canvas.parentElement).paddingLeft);
+    renderer.setSize(width, HEIGHT_PX);
+    camera.left = -width / PX_PER_METRE / 2;
+    camera.right = -camera.left;
+    camera.top = HEIGHT_PX / PX_PER_METRE / 2;
+    camera.bottom = -camera.top;
+    camera.updateProjectionMatrix();
+  }
+
+  function theme() {
+    const style = getComputedStyle(document.documentElement);
+    roadMaterial.color.set(style.getPropertyValue("--road").trim());
+    lineMaterial.color.set(style.getPropertyValue("--bg").trim());
+  }
+
+  function draw(seconds) {
+    buses.forEach((bus, i) => {
+      const travelled = seconds * SPEED;
+      bus.position.x = ((((i * GAP - travelled + loop / 2) % loop) + loop) % loop) - loop / 2;
+      for (const w of bus.userData.wheels) w.rotation.z = (w.rotation.y ? -1 : 1) * (travelled / WHEEL);
+    });
+    renderer.render(scene, camera);
+  }
+
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let visible = true;
+  let frame = 0;
+  const tick = (ms) => {
+    draw(ms / 1000);
+    frame = requestAnimationFrame(tick);
+  };
+  // Animate only while on screen, and not at all for visitors who ask for reduced motion.
+  function update() {
+    cancelAnimationFrame(frame);
+    if (visible && !still.matches) frame = requestAnimationFrame(tick);
+    else draw(1.5);
+  }
+
+  theme();
+  resize();
+  draw(1.5);
+  road.style.display = "none";
+  window.addEventListener("resize", () => { resize(); update(); });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { theme(); update(); });
+  still.addEventListener("change", update);
+  new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; update(); }).observe(canvas);
+})();
