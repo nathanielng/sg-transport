@@ -4,6 +4,9 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Bus Stop Finder</title>
+<link rel="apple-touch-icon" href="apple-touch-icon.png" />
+<meta name="apple-mobile-web-app-title" content="Bus Stops" />
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20180%20180%22%20width%3D%22180%22%20height%3D%22180%22%3E%0A%20%20%3Cdefs%3E%0A%20%20%20%20%3ClinearGradient%20id%3D%22ibg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%2310b981%22/%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23065f46%22/%3E%3C/linearGradient%3E%0A%20%20%20%20%3Cfilter%20id%3D%22ish%22%20x%3D%22-20%25%22%20y%3D%22-20%25%22%20width%3D%22140%25%22%20height%3D%22140%25%22%3E%3CfeDropShadow%20dx%3D%220%22%20dy%3D%224%22%20stdDeviation%3D%225%22%20flood-color%3D%22%23022c22%22%20flood-opacity%3D%22.4%22/%3E%3C/filter%3E%0A%20%20%3C/defs%3E%0A%20%20%3Crect%20width%3D%22180%22%20height%3D%22180%22%20fill%3D%22url%28%23ibg%29%22/%3E%0A%20%20%3Cpath%20filter%3D%22url%28%23ish%29%22%20d%3D%22M90%20160%20C90%20160%2038%20110%2038%2076%20A52%2052%200%200%201%20142%2076%20C142%20110%2090%20160%2090%20160%20Z%22%20fill%3D%22%23fff%22/%3E%0A%20%20%3Crect%20x%3D%2262%22%20y%3D%2246%22%20width%3D%2256%22%20height%3D%2260%22%20rx%3D%2211%22%20fill%3D%22%23047857%22/%3E%0A%20%20%3Crect%20x%3D%2269%22%20y%3D%2253%22%20width%3D%2242%22%20height%3D%227%22%20rx%3D%222%22%20fill%3D%22%23064e3b%22/%3E%0A%20%20%3Crect%20x%3D%2268%22%20y%3D%2264%22%20width%3D%2244%22%20height%3D%2224%22%20rx%3D%224%22%20fill%3D%22%23d1fae5%22/%3E%0A%20%20%3Ccircle%20cx%3D%2274%22%20cy%3D%2296%22%20r%3D%224.5%22%20fill%3D%22%23fde047%22/%3E%0A%20%20%3Ccircle%20cx%3D%22106%22%20cy%3D%2296%22%20r%3D%224.5%22%20fill%3D%22%23fde047%22/%3E%0A%20%20%3Crect%20x%3D%2267%22%20y%3D%22104%22%20width%3D%2211%22%20height%3D%229%22%20rx%3D%223%22%20fill%3D%22%23064e3b%22/%3E%0A%20%20%3Crect%20x%3D%22102%22%20y%3D%22104%22%20width%3D%2211%22%20height%3D%229%22%20rx%3D%223%22%20fill%3D%22%23064e3b%22/%3E%0A%3C/svg%3E" />
 <script>
   (function () {
     const saved = localStorage.getItem("busStopTheme");
@@ -66,7 +69,21 @@
 </head>
 <body>
   <div class="header-row">
-    <h1>🚌 Bus Stop Finder</h1>
+    <h1><svg class="bus-icon" viewBox="0 0 180 180" width="1.3em" height="1.3em" role="img" aria-label="Bus" style="vertical-align:-0.25em;border-radius:22%">
+  <defs>
+    <linearGradient id="ibg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#10b981"/><stop offset="1" stop-color="#065f46"/></linearGradient>
+    <filter id="ish" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="4" stdDeviation="5" flood-color="#022c22" flood-opacity=".4"/></filter>
+  </defs>
+  <rect width="180" height="180" fill="url(#ibg)"/>
+  <path filter="url(#ish)" d="M90 160 C90 160 38 110 38 76 A52 52 0 0 1 142 76 C142 110 90 160 90 160 Z" fill="#fff"/>
+  <rect x="62" y="46" width="56" height="60" rx="11" fill="#047857"/>
+  <rect x="69" y="53" width="42" height="7" rx="2" fill="#064e3b"/>
+  <rect x="68" y="64" width="44" height="24" rx="4" fill="#d1fae5"/>
+  <circle cx="74" cy="96" r="4.5" fill="#fde047"/>
+  <circle cx="106" cy="96" r="4.5" fill="#fde047"/>
+  <rect x="67" y="104" width="11" height="9" rx="3" fill="#064e3b"/>
+  <rect x="102" y="104" width="11" height="9" rx="3" fill="#064e3b"/>
+</svg> Bus Stop Finder</h1>
     <button id="theme-toggle">🌙</button>
   </div>
 
@@ -78,6 +95,13 @@
   </div>
   <div id="fav-lookup" class="text-muted" style="font-size:0.85rem;margin-bottom:0.5rem;"></div>
   <ul id="favorites"></ul>
+
+  <h2>🔍 Search bus stops</h2>
+  <div class="add-favorite">
+    <input id="search-q" type="search" placeholder="Road or stop name, e.g. C'wealth" autocomplete="off" />
+  </div>
+  <div id="search-status" class="text-muted" style="font-size:0.85rem;margin-bottom:0.5rem;"></div>
+  <ul id="search-results"></ul>
 
   <h2>Nearby</h2>
   <button id="locate">Find stops near me</button>
@@ -91,8 +115,7 @@
 
   <script>
     // Filled in at deploy time by scripts/deploy-frontend.sh — never committed with real values.
-    const API_URL = "__API_URL__";
-    const API_KEY = "__API_KEY__";
+    const API_URL = "/api";
     const FAVORITES_KEY = "busStopFavorites";
     const THEME_KEY = "busStopTheme";
 
@@ -211,7 +234,7 @@
     async function loadPopupArrivals(s, popup) {
       try {
         const url = `${API_URL}/arrival?busStopCode=${s.BusStopCode}`;
-        const res = await fetch(url, { headers: { "x-api-key": API_KEY } });
+        const res = await fetch(url);
         if (!res.ok) throw new Error(`API error ${res.status}`);
         const data = await res.json();
         const services = data.Services || [];
@@ -266,11 +289,12 @@
         .map((f) => {
           const title = f.label || f.description || `Stop ${f.code}`;
           const subtitle = [f.description, f.roadName].filter(Boolean).join(" · ");
+          const showSub = subtitle && f.label !== subtitle;
           return `
         <li data-code="${f.code}">
           <button class="remove-btn" data-action="remove" data-code="${f.code}">remove</button>
           <span class="code">${title}</span> <span class="text-faint">(${f.code})</span><br/>
-          ${subtitle ? `<span class="text-muted" style="font-size:0.85rem">${subtitle}</span><br/>` : ""}
+          ${showSub ? `<span class="text-muted" style="font-size:0.85rem">${subtitle}</span><br/>` : ""}
           <div class="arrivals" id="fav-arrivals-${f.code}">
             <button class="refresh-btn" data-action="refresh" data-code="${f.code}">↻ Load arrivals</button>
           </div>
@@ -297,10 +321,15 @@
     let lookedUpStop = null;
     const favLookupEl = document.getElementById("fav-lookup");
 
+    const favLabelEl = document.getElementById("fav-label");
+    let labelTouched = false;
+    favLabelEl.addEventListener("input", () => { labelTouched = favLabelEl.value !== ""; });
+
     document.getElementById("fav-code").addEventListener("input", (e) => {
       const code = e.target.value.trim();
       lookedUpStop = null;
       clearTimeout(lookupTimer);
+      if (!labelTouched) favLabelEl.value = "";
 
       if (!code) {
         favLookupEl.textContent = "";
@@ -310,9 +339,7 @@
       lookupTimer = setTimeout(async () => {
         favLookupEl.textContent = "Looking up…";
         try {
-          const res = await fetch(`${API_URL}/stop?code=${encodeURIComponent(code)}`, {
-            headers: { "x-api-key": API_KEY },
-          });
+          const res = await fetch(`${API_URL}/stop?code=${encodeURIComponent(code)}`);
           if (res.status === 404) {
             favLookupEl.textContent = "No bus stop found with that code.";
             return;
@@ -321,6 +348,7 @@
           const stop = await res.json();
           lookedUpStop = stop;
           favLookupEl.textContent = `${stop.Description} · ${stop.RoadName}`;
+          if (!labelTouched) favLabelEl.value = `${stop.Description} · ${stop.RoadName}`;
         } catch (err) {
           favLookupEl.textContent = `Lookup failed: ${err.message}`;
         }
@@ -341,6 +369,60 @@
       labelInput.value = "";
       favLookupEl.textContent = "";
       lookedUpStop = null;
+      labelTouched = false;
+    });
+
+    const searchInput = document.getElementById("search-q");
+    const searchStatus = document.getElementById("search-status");
+    const searchResults = document.getElementById("search-results");
+    let searchTimer = null;
+    let searchSeq = 0;
+    const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+    searchInput.addEventListener("input", () => {
+      const q = searchInput.value.trim();
+      clearTimeout(searchTimer);
+      if (q.length < 2) {
+        searchStatus.textContent = "";
+        searchResults.innerHTML = "";
+        return;
+      }
+      searchTimer = setTimeout(async () => {
+        const seq = ++searchSeq;
+        searchStatus.textContent = "Searching…";
+        try {
+          const res = await fetch(`${API_URL}/search?q=${encodeURIComponent(q)}`);
+          if (!res.ok) throw new Error(`API error ${res.status}`);
+          const { stops } = await res.json();
+          if (seq !== searchSeq) return;
+          searchStatus.textContent = stops.length ? `${stops.length}${stops.length === 30 ? "+" : ""} stops found` : "No bus stops found.";
+          searchResults.innerHTML = stops
+            .map((s) => `
+        <li data-code="${esc(s.BusStopCode)}">
+          <button class="star-btn" data-action="star" data-code="${esc(s.BusStopCode)}"
+            data-description="${esc(s.Description)}" data-road="${esc(s.RoadName)}">${isFavorite(s.BusStopCode) ? "★" : "☆"}</button>
+          <span class="code">${esc(s.BusStopCode)}</span><br/>
+          ${esc(s.Description)} (${esc(s.RoadName)})
+          <div class="arrivals" id="search-arrivals-${esc(s.BusStopCode)}">Tap to load arrivals</div>
+        </li>`)
+            .join("");
+          searchResults.querySelectorAll("li").forEach((li) => {
+            li.addEventListener("click", (e) => {
+              if (e.target.dataset.action === "star") return;
+              loadArrivals(li.dataset.code, `search-arrivals-${li.dataset.code}`);
+            });
+          });
+          searchResults.querySelectorAll('[data-action="star"]').forEach((btn) => {
+            btn.addEventListener("click", (e) => {
+              e.stopPropagation();
+              addFavorite(btn.dataset.code, `${btn.dataset.description} · ${btn.dataset.road}`, btn.dataset.description, btn.dataset.road);
+              btn.textContent = "★";
+            });
+          });
+        } catch (err) {
+          if (seq === searchSeq) searchStatus.textContent = `Search failed: ${err.message}`;
+        }
+      }, 400);
     });
 
     locateButton.addEventListener("click", () => {
@@ -370,7 +452,7 @@
       statusEl.textContent = "Searching for nearby stops…";
       try {
         const url = `${API_URL}/nearby?lat=${lat}&lon=${lon}&radius=0.5`;
-        const res = await fetch(url, { headers: { "x-api-key": API_KEY } });
+        const res = await fetch(url);
         if (!res.ok) throw new Error(`API error ${res.status}`);
         const data = await res.json();
         lastStops = data.stops;
@@ -427,7 +509,7 @@
       el.textContent = "Loading arrivals…";
       try {
         const url = `${API_URL}/arrival?busStopCode=${busStopCode}`;
-        const res = await fetch(url, { headers: { "x-api-key": API_KEY } });
+        const res = await fetch(url);
         if (!res.ok) throw new Error(`API error ${res.status}`);
         const data = await res.json();
         const services = data.Services || [];

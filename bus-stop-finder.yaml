@@ -1,0 +1,591 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Bus Stop Finder. API Gateway + Lambda (LTA DataMall proxy) behind a CloudFront
+  /api/* path that adds the API key server-side, so the key never reaches the browser.
+  Each of CloudFront, the S3 bucket and the key (Parameter Store SecureString) is
+  either created or taken from an existing resource, depending on the parameters.
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label: { default: Required }
+        Parameters: [LtaApiKey]
+      - Label: { default: "Existing resources (leave empty to create them)" }
+        Parameters: [ExistingDistributionId, ExistingBucketName, ExistingKeyParameterName]
+      - Label: { default: Options }
+        Parameters: [DeployPage, RotationNonce]
+
+Parameters:
+  LtaApiKey:
+    Type: String
+    NoEcho: true
+    MinLength: 1
+    Description: LTA DataMall AccountKey. Kept in the Lambda environment, never in the browser.
+  ExistingDistributionId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^E[A-Z0-9]+$"
+    Description: >-
+      Existing CloudFront distribution ID. Empty = create a distribution (with /api/* behavior,
+      a CloudFront Function and an origin access control). If set, the template does NOT modify
+      the distribution; the CloudFrontSetup output lists what to add to it.
+  ExistingBucketName:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+    Description: >-
+      Existing S3 bucket (in this stack's Region) for the web page. Empty = create a private bucket.
+      An existing bucket's policy is never edited. If the template creates the distribution, add the
+      BucketPolicyStatement output to the bucket policy yourself.
+  ExistingKeyParameterName:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^/.+"
+    Description: >-
+      Name of an existing Parameter Store SecureString (starts with /) holding the API Gateway key
+      (20-128 chars, encrypted with the aws/ssm key). Empty = create /bus-stop-finder/<stack name>/api-key
+      with a random value.
+  DeployPage:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: Upload bus/index.html to the bucket. Set false when the page is deployed another way. An existing bus/index.html is overwritten, and deleted with the stack.
+  RotationNonce:
+    Type: String
+    Default: "1"
+    Description: >-
+      Change this value (when the key parameter is created by the stack) to generate a new key. If you use your
+      own parameter, update its value first, then change this value to push it to API Gateway and CloudFront.
+
+Conditions:
+  CreateDistribution: !Equals [!Ref ExistingDistributionId, ""]
+  UseExistingDistribution: !Not [!Equals [!Ref ExistingDistributionId, ""]]
+  CreateBucket: !Equals [!Ref ExistingBucketName, ""]
+  UseExistingBucket: !Not [!Equals [!Ref ExistingBucketName, ""]]
+  CreateKeyParam: !Equals [!Ref ExistingKeyParameterName, ""]
+  CreateBucketPolicy: !And [!Condition CreateDistribution, !Condition CreateBucket]
+  NeedsManualBucketPolicy: !And [!Condition CreateDistribution, !Condition UseExistingBucket]
+  DoDeployPage: !Equals [!Ref DeployPage, "true"]
+
+Resources:
+  # ---------------------------------------------------------------- API key in Parameter Store
+  KeyFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: "sts:AssumeRole" }
+      ManagedPolicyArns: ["arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"]
+      Policies:
+        - PolicyName: key-parameter
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: !If
+                  - CreateKeyParam
+                  - ["ssm:GetParameter", "ssm:PutParameter", "ssm:DeleteParameter"]
+                  - ["ssm:GetParameter"]
+                Resource: !If
+                  - CreateKeyParam
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/bus-stop-finder/${AWS::StackName}/api-key"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${ExistingKeyParameterName}"
+
+  KeyFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      Description: Creates or reads the API key in Parameter Store (custom resource)
+      Runtime: python3.12
+      Handler: index.handler
+      Timeout: 30
+      Role: !GetAtt KeyFunctionRole.Arn
+      Code:
+        ZipFile: |
+          import boto3, secrets
+          import cfnresponse
+
+          def handler(e, c):
+           n = e["ResourceProperties"]["ParameterName"]
+           try:
+            p, s, t = e["ResourceProperties"], boto3.client("ssm"), e["RequestType"]
+            mine = p["Create"] == "true"
+            if t == "Delete":
+             if mine:
+              try:
+               s.delete_parameter(Name=n)
+              except s.exceptions.ParameterNotFound:
+               pass
+             return cfnresponse.send(e, c, "SUCCESS", {}, n)
+            if mine and (t == "Create" or p["Nonce"] != e["OldResourceProperties"].get("Nonce")):
+             v = secrets.token_urlsafe(32)
+             s.put_parameter(Name=n, Value=v, Type="SecureString", Overwrite=True)
+            else:
+             v = s.get_parameter(Name=n, WithDecryption=True)["Parameter"]["Value"]
+            cfnresponse.send(e, c, "SUCCESS", {"Value": v}, n, noEcho=True)
+           except Exception as x:
+            print(x)
+            cfnresponse.send(e, c, "FAILED", {}, n, reason=str(x))
+
+  ApiKeyValue:
+    Type: Custom::ApiKeyValue
+    Properties:
+      ServiceToken: !GetAtt KeyFunction.Arn
+      ParameterName: !If
+        - CreateKeyParam
+        - !Sub "/bus-stop-finder/${AWS::StackName}/api-key"
+        - !Ref ExistingKeyParameterName
+      Create: !If [CreateKeyParam, "true", "false"]
+      Nonce: !Ref RotationNonce
+
+  # ---------------------------------------------------------------- Lambda + API Gateway
+  ApiFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: "sts:AssumeRole" }
+      ManagedPolicyArns: ["arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"]
+
+  ApiFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      Description: Bus Stop Finder - proxies LTA DataMall (nearby, stop, arrival)
+      Runtime: python3.12
+      Handler: index.lambda_handler
+      MemorySize: 256
+      Timeout: 15
+      Role: !GetAtt ApiFunctionRole.Arn
+      Environment:
+        Variables:
+          LTA_API_KEY: !Ref LtaApiKey
+      Code:
+        ZipFile: |
+          import json, os, time, urllib.request, urllib.parse
+          from math import radians, cos, sin, sqrt, atan2
+
+          KEY = os.environ["LTA_API_KEY"]
+          BASE = "https://datamall2.mytransport.sg/ltaodataservice/"
+          CACHE = "/tmp/stops.json"
+          TTL = 86400
+
+
+          def resp(code, body):
+           return {"statusCode": code, "headers": {"Content-Type": "application/json"}, "body": json.dumps(body)}
+
+
+          def lta(path, **q):
+           url = BASE + path + "?" + urllib.parse.urlencode(q)
+           req = urllib.request.Request(url, headers={"AccountKey": KEY})
+           with urllib.request.urlopen(req, timeout=10) as r:
+            return json.load(r)
+
+
+          def stops():
+           if os.path.exists(CACHE) and time.time() - os.path.getmtime(CACHE) < TTL:
+            with open(CACHE) as f:
+             return json.load(f)
+           out, skip = [], 0
+           while True:
+            page = lta("BusStops", **{"$skip": skip}).get("value", [])
+            if not page:
+             break
+            out += page
+            skip += len(page)
+           with open(CACHE, "w") as f:
+            json.dump(out, f)
+           return out
+
+
+          def dist(a, b, c, d):
+           a, b, c, d = map(radians, (a, b, c, d))
+           h = sin((c - a) / 2) ** 2 + cos(a) * cos(c) * sin((d - b) / 2) ** 2
+           return 6371 * 2 * atan2(sqrt(h), sqrt(1 - h))
+
+
+          def norm(t):
+           return "".join(c for c in t.lower() if c.isalnum() or c == " ")
+
+
+          def subseq(a, b):
+           it = iter(b)
+           return all(c in it for c in a)
+
+
+          def search(q):
+           tokens = norm(q).split()
+           res = []
+           for s in stops():
+            text = norm(s["Description"] + " " + s["RoadName"] + " " + s["BusStopCode"])
+            words = text.split()
+            exact = 0
+            for t in tokens:
+             if t in text:
+              exact += 1
+             elif not (len(t) >= 3 and any(w[0] == t[0] and (subseq(t, w) or (len(w) > 3 and subseq(w, t))) for w in words)):
+              break
+            else:
+             res.append((-exact, s["RoadName"], s["Description"], s))
+           res.sort(key=lambda r: r[:3])
+           return [view(r[3]) for r in res[:30]]
+
+
+          def view(s, **extra):
+           return {"BusStopCode": s["BusStopCode"], "RoadName": s["RoadName"], "Description": s["Description"],
+                   "Latitude": float(s["Latitude"]), "Longitude": float(s["Longitude"]), **extra}
+
+
+          def lambda_handler(event, context):
+           p = event.get("queryStringParameters") or {}
+           path = event.get("path") or ""
+           try:
+            if path.endswith("/nearby"):
+             try:
+              lat, lon = float(p["lat"]), float(p["lon"])
+             except (KeyError, TypeError, ValueError):
+              return resp(400, {"error": "lat and lon query parameters are required numbers"})
+             r = max(0.1, min(float(p.get("radius", 0.5)), 5.0))
+             res = []
+             for s in stops():
+              d = dist(lat, lon, float(s["Latitude"]), float(s["Longitude"]))
+              if d <= r:
+               res.append(view(s, Distance=round(d * 1000)))
+             res.sort(key=lambda s: s["Distance"])
+             return resp(200, {"stops": res})
+            if path.endswith("/arrival"):
+             if not p.get("busStopCode"):
+              return resp(400, {"error": "busStopCode query parameter is required"})
+             return resp(200, lta("v3/BusArrival", BusStopCode=p["busStopCode"]))
+            if path.endswith("/search"):
+             q = (p.get("q") or "").strip()[:40]
+             if len(q) < 2:
+              return resp(400, {"error": "q must be at least 2 characters"})
+             return resp(200, {"stops": search(q)})
+            if path.endswith("/stop"):
+             if not p.get("code"):
+              return resp(400, {"error": "code query parameter is required"})
+             for s in stops():
+              if s["BusStopCode"] == p["code"]:
+               return resp(200, view(s))
+             return resp(404, {"error": "bus stop not found"})
+            return resp(404, {"error": "not found"})
+           except urllib.error.URLError as e:
+            print("LTA error", e)
+            return resp(502, {"error": "upstream LTA API error"})
+           except Exception as e:
+            print("error", e)
+            return resp(500, {"error": "internal server error"})
+
+  Api:
+    Type: AWS::ApiGateway::RestApi
+    Properties:
+      Name: !Sub "${AWS::StackName}-api"
+      EndpointConfiguration:
+        Types: [REGIONAL]
+      ApiKeySourceType: HEADER
+      Body:
+        swagger: "2.0"
+        info: { title: !Sub "${AWS::StackName}-api", version: "1.0" }
+        schemes: [https]
+        securityDefinitions:
+          api_key: { type: apiKey, name: x-api-key, in: header }
+        paths:
+          /nearby:
+            get:
+              security: [{ api_key: [] }]
+              responses: {}
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ApiFunction.Arn}/invocations"
+          /stop:
+            get:
+              security: [{ api_key: [] }]
+              responses: {}
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ApiFunction.Arn}/invocations"
+          /arrival:
+            get:
+              security: [{ api_key: [] }]
+              responses: {}
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ApiFunction.Arn}/invocations"
+          /search:
+            get:
+              security: [{ api_key: [] }]
+              responses: {}
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ApiFunction.Arn}/invocations"
+
+  ApiDeploymentfd04537e:
+    Type: AWS::ApiGateway::Deployment
+    Properties:
+      RestApiId: !Ref Api
+      Description: v1
+
+  ApiStage:
+    Type: AWS::ApiGateway::Stage
+    Properties:
+      RestApiId: !Ref Api
+      DeploymentId: !Ref ApiDeploymentfd04537e
+      StageName: prod
+      MethodSettings:
+        - { HttpMethod: "*", ResourcePath: "/*", ThrottlingRateLimit: 2, ThrottlingBurstLimit: 3 }
+
+  ApiInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ApiFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/GET/*"
+
+  ApiKey:
+    Type: AWS::ApiGateway::ApiKey
+    DependsOn: ApiStage
+    Properties:
+      Enabled: true
+      Value: !GetAtt ApiKeyValue.Value
+      StageKeys:
+        - { RestApiId: !Ref Api, StageName: prod }
+
+  UsagePlan:
+    Type: AWS::ApiGateway::UsagePlan
+    DependsOn: ApiStage
+    Properties:
+      UsagePlanName: !Sub "${AWS::StackName}-usage-plan"
+      Throttle: { RateLimit: 2, BurstLimit: 3 }
+      Quota: { Limit: 500, Period: DAY }
+      ApiStages:
+        - { ApiId: !Ref Api, Stage: prod }
+
+  UsagePlanKey:
+    Type: AWS::ApiGateway::UsagePlanKey
+    Properties:
+      KeyId: !Ref ApiKey
+      KeyType: API_KEY
+      UsagePlanId: !Ref UsagePlan
+
+  # ---------------------------------------------------------------- S3 bucket (only if not supplied)
+  WebBucket:
+    Type: AWS::S3::Bucket
+    Condition: CreateBucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      OwnershipControls:
+        Rules: [{ ObjectOwnership: BucketOwnerEnforced }]
+
+  WebBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Condition: CreateBucketPolicy
+    Properties:
+      Bucket: !Ref WebBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: CloudFrontRead
+            Effect: Allow
+            Principal: { Service: cloudfront.amazonaws.com }
+            Action: "s3:GetObject"
+            Resource: !Sub "${WebBucket.Arn}/*"
+            Condition:
+              StringEquals:
+                "AWS:SourceArn": !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Distribution}"
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource: [!GetAtt WebBucket.Arn, !Sub "${WebBucket.Arn}/*"]
+            Condition:
+              Bool: { "aws:SecureTransport": "false" }
+
+  # ---------------------------------------------------------------- Web page upload
+  PageFunctionRole:
+    Type: AWS::IAM::Role
+    Condition: DoDeployPage
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: "sts:AssumeRole" }
+      ManagedPolicyArns: ["arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"]
+      Policies:
+        - PolicyName: put-page
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ["s3:PutObject", "s3:DeleteObject"]
+                Resource: !Sub
+                  - "arn:${AWS::Partition}:s3:::${Bucket}/bus/*"
+                  - Bucket: !If [CreateBucket, !Ref WebBucket, !Ref ExistingBucketName]
+
+  PageFunction:
+    Type: AWS::Lambda::Function
+    Condition: DoDeployPage
+    Properties:
+      Description: Uploads bus/index.html (custom resource)
+      Runtime: python3.12
+      Handler: index.handler
+      Timeout: 30
+      Role: !GetAtt PageFunctionRole.Arn
+      Code:
+        ZipFile: |
+          import boto3, base64, gzip
+          import cfnresponse
+
+          def handler(e, c):
+           p = e["ResourceProperties"]
+           b = p["Bucket"]
+           pid = b + "/" + p["Key"]
+           files = [{"Key": p["Key"], "Type": "text/html; charset=utf-8", "Content": p.get("Content")}] + p.get("Assets", [])
+           try:
+            s = boto3.client("s3")
+            for f in files:
+             if e["RequestType"] == "Delete":
+              s.delete_object(Bucket=b, Key=f["Key"])
+             else:
+              s.put_object(Bucket=b, Key=f["Key"], ContentType=f["Type"], Body=gzip.decompress(base64.b64decode(f["Content"])))
+            cfnresponse.send(e, c, "SUCCESS", {}, pid)
+           except Exception as x:
+            print(x)
+            cfnresponse.send(e, c, "FAILED", {}, pid, reason=str(x))
+
+  Page:
+    Type: Custom::Page
+    Condition: DoDeployPage
+    DependsOn: PageFunctionRole
+    Properties:
+      ServiceToken: !GetAtt PageFunction.Arn
+      Bucket: !If [CreateBucket, !Ref WebBucket, !Ref ExistingBucketName]
+      Key: bus/index.html
+      Content: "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"
+      Assets:
+        - Key: bus/apple-touch-icon.png
+          Type: image/png
+          Content: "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"
+
+  # ---------------------------------------------------------------- CloudFront (only if not supplied)
+  OriginAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Condition: CreateDistribution
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub "${AWS::StackName}-oac"
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  StripApiPrefix:
+    Type: AWS::CloudFront::Function
+    Condition: CreateDistribution
+    Properties:
+      Name: !Sub "${AWS::StackName}-strip-api"
+      AutoPublish: true
+      FunctionConfig:
+        Comment: Remove the /api prefix before the request reaches API Gateway
+        Runtime: cloudfront-js-2.0
+      FunctionCode: |
+        function handler(event) {
+          var request = event.request;
+          request.uri = request.uri.replace(/^\/api(?=\/)/, '');
+          return request;
+        }
+
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Condition: CreateDistribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: !Sub "${AWS::StackName} bus stop finder"
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: PriceClass_200
+        DefaultRootObject: bus/index.html
+        Origins:
+          - Id: web
+            DomainName: !If
+              - CreateBucket
+              - !GetAtt WebBucket.RegionalDomainName
+              - !Sub "${ExistingBucketName}.s3.${AWS::Region}.amazonaws.com"
+            OriginAccessControlId: !GetAtt OriginAccessControl.Id
+            S3OriginConfig: { OriginAccessIdentity: "" }
+          - Id: api
+            DomainName: !Sub "${Api}.execute-api.${AWS::Region}.amazonaws.com"
+            OriginPath: /prod
+            CustomOriginConfig:
+              OriginProtocolPolicy: https-only
+              OriginSSLProtocols: [TLSv1.2]
+            OriginCustomHeaders:
+              - HeaderName: x-api-key
+                HeaderValue: !GetAtt ApiKeyValue.Value
+        DefaultCacheBehavior:
+          TargetOriginId: web
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD]
+          Compress: true
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6   # Managed-CachingOptimized
+          ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03   # Managed-SecurityHeadersPolicy
+        CacheBehaviors:
+          - PathPattern: /api/*
+            TargetOriginId: api
+            ViewerProtocolPolicy: https-only
+            AllowedMethods: [GET, HEAD]
+            Compress: true
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad   # Managed-CachingDisabled
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac   # Managed-AllViewerExceptHostHeader
+            FunctionAssociations:
+              - { EventType: viewer-request, FunctionARN: !GetAtt StripApiPrefix.FunctionMetadata.FunctionARN }
+
+Outputs:
+  AppUrl:
+    Condition: CreateDistribution
+    Description: Open this in a browser. No login; the page calls /api/* on the same domain.
+    Value: !Sub "https://${Distribution.DomainName}/bus/index.html"
+  ApiProxyExampleUrl:
+    Condition: CreateDistribution
+    Description: Example API call through CloudFront (key added server-side)
+    Value: !Sub "https://${Distribution.DomainName}/api/stop?code=01012"
+  ApiUrl:
+    Description: Direct API Gateway URL (needs the x-api-key header)
+    Value: !Sub "https://${Api}.execute-api.${AWS::Region}.amazonaws.com/prod"
+  ApiKeyId:
+    Value: !Ref ApiKey
+  KeyParameterName:
+    Description: Parameter Store SecureString holding the key. Read it with ssm get-parameter --with-decryption.
+    Value: !If
+      - CreateKeyParam
+      - !Sub "/bus-stop-finder/${AWS::StackName}/api-key"
+      - !Ref ExistingKeyParameterName
+  BucketName:
+    Value: !If [CreateBucket, !Ref WebBucket, !Ref ExistingBucketName]
+  CloudFrontSetup:
+    Condition: UseExistingDistribution
+    Description: Add this to your existing distribution (the template does not modify it)
+    Value: !Sub
+      - |-
+        1) Origin: domain ${Api}.execute-api.${AWS::Region}.amazonaws.com, path /prod, HTTPS only (TLSv1.2), custom header x-api-key = value of Parameter Store ${Param} (decrypted).
+        2) Behavior: path /api/*, that origin, viewer protocol HTTPS only, methods GET and HEAD, cache policy Managed-CachingDisabled, origin request policy Managed-AllViewerExceptHostHeader.
+        3) On that behavior add a viewer-request CloudFront Function that does: request.uri = request.uri.replace(/^\/api(?=\/)/, '');
+        4) Page URL: https://<your domain>/bus/index.html (the page calls /api/... on the same domain).
+      - Param: !If [CreateKeyParam, !Sub "/bus-stop-finder/${AWS::StackName}/api-key", !Ref ExistingKeyParameterName]
+  BucketPolicyStatement:
+    Condition: NeedsManualBucketPolicy
+    Description: Add this statement to the policy of your existing bucket so the new distribution can read it
+    Value: !Sub |-
+      {"Sid":"CloudFrontRead","Effect":"Allow","Principal":{"Service":"cloudfront.amazonaws.com"},"Action":"s3:GetObject","Resource":"arn:${AWS::Partition}:s3:::${ExistingBucketName}/*","Condition":{"StringEquals":{"AWS:SourceArn":"arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Distribution}"}}}

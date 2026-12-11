@@ -1,106 +1,143 @@
 # Bus Stop Finder
 
-Tools for finding nearby bus stops and checking real-time bus arrivals in Singapore using the LTA DataMall API. This repo has two parts:
+Find Singapore bus stops and check live bus arrivals, using the LTA DataMall API. This repo has two parts:
 
-- **`bus_stop_finder.py`** — a command-line tool (IP/GPS-based location, local caching). See [CLI Tool](#cli-tool) below.
-- **`frontend/` + `lambda/` + `template.yaml`** — a mobile-friendly web app that uses the browser's GPS via `navigator.geolocation`, backed by a serverless AWS Lambda + API Gateway API. See [Mobile Web App](#mobile-web-app-aws) below.
+- **Web app** (AWS): a mobile-friendly page and a serverless API. See [Web app](#web-app-aws).
+- **`bus_stop_finder.py`**: a command-line tool that runs locally. See [CLI Tool](#cli-tool).
 
-## Mobile Web App (AWS)
+**This GitHub repository is the source of truth.** Make changes here. CodeCommit only receives copies, to trigger deployments.
 
-A static single-page app (`frontend/index.html`) that gets your location from the browser and calls a Lambda-backed API (`lambda/app.py`) which proxies LTA DataMall. The LTA API key stays server-side — the frontend never sees it.
+## Web app (AWS)
 
-### Features
+- Finds stops near you (browser geolocation), as a list or a Leaflet map
+- Searches stops by road name, description or code, including short forms such as "C'wealth"
+- Keeps favorite stops and the light/dark theme in the browser's `localStorage`
+- Shows live arrivals
+- Has an iPhone home screen icon
 
-- 📍 Browser geolocation (`navigator.geolocation`) — works on any mobile browser over HTTPS
-- ⭐ **Favorites**: save bus stop codes to `localStorage` (device-local, never sent anywhere but the API), with auto-lookup of the stop's description as you type the code
-- 🗺️ **Map view**: optional, lazy-loaded [Leaflet](https://leafletjs.com/) map with OpenStreetMap tiles — Leaflet's JS/CSS only load the first time you switch to Map view, so the default List view stays lightweight. Tapping a pin auto-loads arrivals into its popup.
-- 🌙 **Light/dark theme toggle**, persisted locally, defaulting to your OS preference
-- Rate-limited via an API Gateway usage plan (see [Cost/Abuse Protection](#costabuse-protection)) since there's no user auth — this is meant for personal/low-traffic use
-
-### Architecture
+### How it works
 
 ```
-Browser (geolocation, favorites in localStorage)
-   │  fetch() with x-api-key header
-   ▼
-API Gateway (usage plan: throttle + daily quota, API key required)
-   │
-   ▼
-Lambda (lambda/app.py) ── proxies ──▶ LTA DataMall API (AccountKey stays server-side)
+Browser
+  |  https://<your-domain>/bus/index.html    static page
+  |  https://<your-domain>/api/...           same domain, no key in the page
+  v
+CloudFront
+  |-- default behavior --> S3 bucket
+  |-- /api/*           --> strips "/api", adds the x-api-key header
+                           v
+                         API Gateway (stage "prod", API key required)
+                           v
+                         Lambda (Python 3.12) --> LTA DataMall
 ```
 
-Routes:
+CloudFront adds the API key on the server side, so the browser never sees it and no CORS is needed.
+
 | Route | Purpose |
 |---|---|
-| `GET /nearby?lat=&lon=&radius=` | Bus stops within `radius` km (default 0.5, capped 0.1–5) of a coordinate |
-| `GET /arrival?busStopCode=` | Real-time arrivals for a stop |
-| `GET /stop?code=` | Look up a stop's description/road name by code (used for favorites) |
+| `GET /nearby?lat=&lon=&radius=` | Stops within `radius` km (0.1 to 5, default 0.5), nearest first |
+| `GET /stop?code=` | One stop by code |
+| `GET /arrival?busStopCode=` | Live arrivals |
+| `GET /search?q=` | Up to 30 stops matching road name, description or code |
 
-The frontend is a static file — host it however you like (S3 + CloudFront, GitHub Pages, etc.). It is **not** included in the SAM stack; deploy it separately.
+The Lambda caches the full stop list in `/tmp` for 24 hours. The first call after a deploy or a long idle period can exceed the 15 s timeout and return 502; retrying works.
 
-### Deploying the backend
+### Files
 
-Requires [AWS SAM CLI](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/install-sam-cli.html) and Python 3.12 available locally (`brew install aws-sam-cli python@3.12` on macOS).
+| Path | What it is |
+|---|---|
+| `bus-index.html` | The web page |
+| `build/app.py` | API Lambda code |
+| `build/keyfn.py` | Custom resource: creates or reads the API key in Parameter Store |
+| `build/pagefn.py` | Custom resource: uploads the page and icon to S3 |
+| `build/template.tpl.yaml` | Template source, with placeholders |
+| `build/build.py` | Inlines the code, page and icon into the template |
+| `build/apple-touch-icon.png`, `build/icon.svg` | Home screen icon and its source |
+| `bus-stop-finder.yaml` | **Generated** app template. Do not edit by hand |
+| `pipeline.yaml` | Deployment pipeline |
+
+After changing the page or anything in `build/`, run `python3 build/build.py` and commit the regenerated `bus-stop-finder.yaml`.
+
+### Deploy directly with CloudFormation
+
+The generated template is self-contained. With the defaults, it creates everything, including the CloudFront distribution:
 
 ```bash
-sam build
-sam deploy --guided \
-  --parameter-overrides LtaApiKey=<your LTA DataMall AccountKey> AllowedOrigin=<your frontend's origin, e.g. https://example.cloudfront.net>
+aws cloudformation deploy --stack-name bus-stop-finder --template-file bus-stop-finder.yaml \
+  --capabilities CAPABILITY_IAM --parameter-overrides LtaApiKey=<lta-datamall-key>
+aws cloudformation describe-stacks --stack-name bus-stop-finder --query 'Stacks[0].Outputs'
 ```
 
-### Deploying the frontend
+Open the address in the `AppUrl` output.
 
-`frontend/index.html` is committed with placeholders (`__API_URL__`, `__API_KEY__`) — **not** real values, so the file in git never contains a live credential. The real values are filled in only at upload time by `scripts/deploy-frontend.sh`, which reads them from the deployed stack and writes the filled-in copy to a gitignored `.build/` directory:
+| Parameter | Empty (default) | Set |
+|---|---|---|
+| `ExistingDistributionId` | Creates a distribution with the `/api/*` behavior | The distribution is **not modified**. Output `CloudFrontSetup` lists what to add by hand |
+| `ExistingBucketName` | Creates a private bucket | Uses it and never edits its policy. With a new distribution, add output `BucketPolicyStatement` to the policy |
+| `ExistingKeyParameterName` | Creates `/bus-stop-finder/<stack>/api-key` with a random value | Reads that SecureString |
+| `DeployPage` | `true`: uploads the page | `false`: skips the upload |
+| `RotationNonce` | `1` | Change it to rotate the API key |
+
+The stack owns `bus/index.html` and the icon in the bucket, so deleting the stack deletes them.
+
+### Pipeline
+
+`pipeline.yaml` creates a CodeCommit repository, CodePipeline, CodeBuild project, artifact bucket and IAM roles. A push to `main` in CodeCommit builds the template and deploys the app stack.
+
+First-time setup:
+
+1. Store the LTA key as a SecureString in Parameter Store, named `/bus-stop-finder/lta-api-key`.
+2. Deploy the pipeline, naming your existing distribution and bucket:
+   ```bash
+   aws cloudformation deploy --stack-name bus-stop-finder-pipeline --template-file pipeline.yaml \
+     --capabilities CAPABILITY_IAM \
+     --parameter-overrides ExistingDistributionId=<distribution-id> ExistingBucketName=<bucket>
+   ```
+   The pipeline's CloudFormation role has no CloudFront permissions. If you leave `ExistingDistributionId` empty, add them first.
+3. Add the CodeCommit remote:
+   ```bash
+   git remote add codecommit https://git-codecommit.<region>.amazonaws.com/v1/repos/bus-stop-finder
+   git config credential.https://git-codecommit.<region>.amazonaws.com.helper ''
+   git config --add credential.https://git-codecommit.<region>.amazonaws.com.helper '!aws codecommit credential-helper $@'
+   git config credential.https://git-codecommit.<region>.amazonaws.com.UseHttpPath true
+   ```
+
+To release, push to GitHub first, then deploy:
 
 ```bash
-STACK_NAME=bus-stop-finder \
-AWS_REGION=ap-southeast-1 \
-S3_DEST=s3://<your-bucket>/<path>/index.html \
-CLOUDFRONT_DISTRIBUTION_ID=<your distribution id>   # optional, invalidates the cache after upload
-./scripts/deploy-frontend.sh
+git push origin main
+git push codecommit main
 ```
 
-Swap the `S3_DEST` line for whatever static host you use if not S3+CloudFront — the templating step (`sed` on the two placeholders) works the same regardless of where the file ends up.
+If CodeCommit holds commits that GitHub does not, the second push is rejected. Check them before overwriting with `git push --force codecommit main`.
 
-#### Tradeoff: this only keeps the key out of git, not off the internet
+Parameter values are stored in the pipeline stack, so redeploying `pipeline.yaml` without overrides keeps them.
 
-Templating at deploy time solves **"don't put the key in version control history"** — a real concern for a public repo, since git history is effectively permanent and searchable. It does **not** make the key secret at runtime: anyone who visits the live page can find it instantly via view-source, browser devtools' Network tab, or just downloading the HTML. That's inherent to any purely static frontend calling a key-gated API — the key has to ship to the browser somehow.
+### API key
 
-That's an acceptable tradeoff *only* because this key is deliberately not a bearer of real privilege — it's gated by the usage plan (rate/burst/daily quota in [Cost/Abuse Protection](#costabuse-protection)), so a leaked key costs you quota, not money or data. If that's not comfortable enough for your use case, the actual fixes are:
+The API Gateway key is a random SecureString at `/bus-stop-finder/<stack>/api-key`. The LTA key is a separate secret that ends up only in the Lambda environment. Neither belongs in this repo.
 
-- **Rotate periodically**: re-deploy with a renamed `ApiKeyV2`-style resource in `template.yaml` (CloudFormation replaces it, deleting the old key) whenever you suspect exposure — this repo's key has already been rotated once this way.
-- **Real auth**: put a Cognito User Pool (or any login) in front, and have API Gateway validate a per-user JWT instead of a shared static key — closes the "anyone can see it in devtools" gap entirely, at the cost of adding a login flow.
-- **Keep the repo private**: if the frontend source doesn't need to be public, a private GitHub repo removes the "git history is public forever" half of the concern, though the *deployed page* is still whatever you choose to make public regardless of repo visibility.
+To rotate the API key:
 
-### Cost/abuse protection
+1. Set a new `RotationNonce` on the pipeline stack, with `AllowRotation=true`, and release.
+2. With an existing distribution, copy the new key into the `x-api-key` origin header yourself. Until then, `/api/*` returns 403.
+3. Set `AllowRotation` back to `false`.
 
-There's no user authentication — anyone with the URL can use the tool, so protection is capped blast radius rather than access control:
+### Limits and security
 
-- **API Gateway usage plan**: 2 requests/sec, burst 3, **500 requests/day** total (shared across all callers, not per-user)
-- **API key required** on every route — lets you rotate/revoke without redeploying Lambda
-- **CORS** restricted to the `AllowedOrigin` you deploy with, so other websites' JS can't call your API using a leaked key (browsers only — doesn't stop direct API calls, e.g. via curl)
+- The page and `/api/*` are public. There is no login.
+- The usage plan allows 2 requests/s, burst 3 and 500 requests/day in total. Abuse can use up the quota but not run up a large bill.
+- There is no WAF.
 
-Worst case if the URL/key leak: the daily quota gets exhausted by someone else and you temporarily lose access to your own tool — not a runaway AWS bill. Adjust `template.yaml`'s `Throttle`/`Quota` values and redeploy if you want it tighter or looser.
+### Troubleshooting the web app
 
-### Rotating the API key
-
-Deploying `scripts/deploy-frontend.sh` again does **not** rotate anything — it just re-reads whatever key is currently active and re-templates the same live page. Rotation only happens when you force API Gateway to issue a *new* key and retire the old one, which matters if the old key ended up somewhere you don't control (git history, a browser cache, a screenshot, a scraped copy of the page):
-
-1. In `template.yaml`, rename the `ApiKeyV2` resource (and its two references — `UsagePlanKey`'s `KeyId` and the `ApiKeyId` output) to a new logical ID, e.g. `ApiKeyV3`.
-2. Redeploy the backend:
-   ```bash
-   sam build
-   sam deploy --stack-name bus-stop-finder --resolve-s3 --capabilities CAPABILITY_IAM \
-     --parameter-overrides LtaApiKey=<your key> AllowedOrigin=<your origin>
-   ```
-   CloudFormation deletes the old `ApiKey` resource and creates a new one in the same update — the old key stops working immediately, regardless of who still has a copy of it.
-3. Push the new key to the live page:
-   ```bash
-   STACK_NAME=bus-stop-finder AWS_REGION=<region> S3_DEST=s3://<bucket>/<path>/index.html \
-   CLOUDFRONT_DISTRIBUTION_ID=<id> ./scripts/deploy-frontend.sh
-   ```
-
-This repo's key has already been rotated once this way (the original key committed in an early version of `frontend/index.html` is dead).
+| Symptom | Cause and fix |
+|---|---|
+| `/api/*` returns 403 | The CloudFront origin header holds an old key. Copy in the current one |
+| Stack hangs on a custom resource | Inline custom resource code needs `import cfnresponse` on its own line |
+| `API Key already exists` | Key values must be unique per account and Region |
+| Page change not visible | CloudFront caches for up to a day. Invalidate `/bus/index.html` |
+| New route returns "Missing Authentication Token" | Run `python3 build/build.py` and redeploy, so a new API deployment is created |
 
 ---
 
@@ -143,8 +180,8 @@ For other installation methods, see [uv installation guide](https://docs.astral.
 ### 2. Clone or Download the Repository
 
 ```bash
-git clone <repository-url>
-cd lta_data_mall
+git clone https://github.com/nathanielng/sg-transport.git
+cd sg-transport
 ```
 
 ### 3. Install Dependencies
@@ -522,7 +559,7 @@ If you're seeing stale data:
 If you get module import errors:
 ```bash
 # Ensure you're in the correct directory
-cd lta_data_mall
+cd sg-transport
 
 # Reinstall dependencies
 uv pip install -r requirements.txt

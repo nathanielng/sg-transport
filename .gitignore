@@ -5,9 +5,10 @@ __pycache__/
 data/bus_stops_cache.json
 data/bus_stops.json
 
-# SAM build artifacts
+# local deploy config and old build output
 .aws-sam/
 samconfig.toml
-
-# frontend deploy script output (real API_URL/API_KEY filled in, never committed)
 .build/
+
+# local helper script
+resume.sh
