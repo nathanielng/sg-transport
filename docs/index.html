@@ -29,10 +29,14 @@
   .tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem; margin-top: 0.9rem; }
   .tabs button { font: inherit; font-size: 0.85rem; padding: 0.35rem 0.75rem; border-radius: 2rem; border: 1px solid var(--line); background: var(--card); color: var(--muted); cursor: pointer; }
   .tabs button[aria-pressed="true"] { background: var(--green-soft); color: var(--green); border-color: transparent; font-weight: 600; }
-  .road { display: block; width: 100%; height: 90px; }
-  .road .bus { animation: drive 14s linear infinite; }
-  @keyframes drive { from { transform: translateX(-90px); } to { transform: translateX(1050px); } }
-  @media (prefers-reduced-motion: reduce) { .road .bus { animation: none; transform: translateX(420px); } }
+  .road { display: block; width: 100%; height: 100px; }
+  /* Six buses, 280 units apart, share one 1680-unit loop. --i is the bus's place in the queue. */
+  .road .bus { animation: drive 24s linear infinite; animation-delay: calc(var(--i) * -4s); }
+  @keyframes drive { from { transform: translateX(-140px); } to { transform: translateX(1540px); } }
+  @media (prefers-reduced-motion: reduce) { .road .bus { animation: none; transform: translateX(calc(var(--i) * 280px - 20px)); } }
+  .red { --body: #b8323a; --trim: #26272b; }
+  .yellow { --body: #eab53a; --trim: #8a5a12; }
+  .green { --body: #3f9b52; --trim: #1f5c33; }
   h2 { font-size: 1.6rem; margin: 2.5rem 0 1rem; }
   .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1rem; list-style: none; padding: 0; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 0.9rem; padding: 1.1rem; }
@@ -79,18 +83,21 @@
     </div>
   </section>
 
-  <svg class="road" viewBox="0 0 1000 90" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-    <rect y="68" width="1000" height="12" rx="6" fill="var(--road)"/>
-    <path d="M10 74H1000" stroke="var(--bg)" stroke-width="2" stroke-dasharray="18 14"/>
-    <g fill="var(--amber)">
-      <path d="M720 68V28" stroke="var(--muted)" stroke-width="4"/>
-      <rect x="704" y="12" width="32" height="22" rx="4"/>
-    </g>
-    <g class="bus">
-      <rect y="20" width="84" height="42" rx="9" fill="#047857"/>
-      <g fill="#d1fae5"><rect x="8" y="28" width="16" height="15" rx="3"/><rect x="29" y="28" width="16" height="15" rx="3"/><rect x="50" y="28" width="16" height="15" rx="3"/><rect x="70" y="28" width="10" height="22" rx="3"/></g>
-      <g fill="#111827" stroke="#9ca3af" stroke-width="3"><circle cx="20" cy="63" r="8"/><circle cx="64" cy="63" r="8"/></g>
-    </g>
+  <svg class="road" viewBox="0 0 1000 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <defs>
+      <g id="single"><rect y="30" width="92" height="42" rx="9" fill="var(--body)"/><path d="M0 57h92v7H0z" fill="var(--trim)"/><g fill="#dbeafe"><rect x="8" y="38" width="16" height="15" rx="3"/><rect x="29" y="38" width="16" height="15" rx="3"/><rect x="50" y="38" width="16" height="15" rx="3"/><rect x="72" y="38" width="15" height="22" rx="3"/></g><g fill="#111827" stroke="#9ca3af" stroke-width="3"><circle cx="20" cy="73" r="8"/><circle cx="68" cy="73" r="8"/></g></g>
+      <g id="double"><rect y="6" width="92" height="66" rx="9" fill="var(--body)"/><path d="M0 33h92v4H0zM0 61h92v5H0z" fill="var(--trim)"/><g fill="#dbeafe"><rect x="8" y="14" width="16" height="15" rx="3"/><rect x="29" y="14" width="16" height="15" rx="3"/><rect x="50" y="14" width="16" height="15" rx="3"/><rect x="72" y="14" width="15" height="15" rx="3"/><rect x="8" y="42" width="16" height="15" rx="3"/><rect x="29" y="42" width="16" height="15" rx="3"/><rect x="50" y="42" width="16" height="15" rx="3"/><rect x="72" y="42" width="15" height="22" rx="3"/></g><g fill="#111827" stroke="#9ca3af" stroke-width="3"><circle cx="20" cy="73" r="8"/><circle cx="68" cy="73" r="8"/></g></g>
+    </defs>
+    <rect y="78" width="1000" height="12" rx="6" fill="var(--road)"/>
+    <path d="M10 84H1000" stroke="var(--bg)" stroke-width="2" stroke-dasharray="18 14"/>
+    <path d="M720 78V30" stroke="var(--muted)" stroke-width="4"/>
+    <rect x="704" y="14" width="32" height="22" rx="4" fill="var(--amber)"/>
+    <g class="bus red" style="--i:0"><use href="#single"/></g>
+    <g class="bus yellow" style="--i:1"><use href="#double"/></g>
+    <g class="bus green" style="--i:2"><use href="#single"/></g>
+    <g class="bus red" style="--i:3"><use href="#double"/></g>
+    <g class="bus yellow" style="--i:4"><use href="#single"/></g>
+    <g class="bus green" style="--i:5"><use href="#double"/></g>
   </svg>
 
   <h2>What it does</h2>
