@@ -90,7 +90,32 @@
   }
 
   // The side with the doors. x runs from the front (0) to the back.
-  function side(livery, decks, axles) {
+  // Seat backs and a few passengers, seen through one window.
+  function cabin(g, x, y, w, h, n) {
+    g.save();
+    g.beginPath();
+    g.rect(x, y, w, h);
+    g.clip();
+    for (const at of [0.12, 0.58]) box(g, x + w * at, y - 0.05, w * 0.24, h * 0.38, 0.07, "#a4503f");
+    if (n % 3 !== 1) {
+      const cx = x + w * (n % 2 ? 0.36 : 0.74);
+      box(g, cx - 0.19, y - 0.05, 0.38, h * 0.42, 0.14, ["#5b8fb9", "#c9ced6", "#7aa874", "#8d6aa8"][n % 4]);
+      g.fillStyle = "#c89a7c";
+      g.beginPath();
+      g.arc(cx, y + h * 0.52, 0.13, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.fillStyle = "rgba(255,255,255,.13)";      // reflection across the pane
+    g.beginPath();
+    g.moveTo(x + w * 0.15, y);
+    g.lineTo(x + w * 0.38, y);
+    g.lineTo(x + w * 0.72, y + h);
+    g.lineTo(x + w * 0.49, y + h);
+    g.fill();
+    g.restore();
+  }
+
+  function side(livery, decks, axles, route) {
     const top = decks === 2 ? 4.4 : 3.05;
     const L = LENGTH[decks];
     return painted(L - 0.5, 0.35, top - 0.05, (g) => {
@@ -107,7 +132,12 @@
       const windows = (y, h, from, count) => {
         box(g, from, y - 0.05, L - 0.35 - from, h + 0.1, 0.14, "#0c0f13");
         const step = (L - 0.45 - from) / count;
-        for (let i = 0; i < count; i++) glass(g, from + 0.05 + i * step, y, step - 0.07, h);
+        for (let i = 0; i < count; i++) {
+          glass(g, from + 0.05 + i * step, y, step - 0.07, h);
+          cabin(g, from + 0.05 + i * step, y, step - 0.07, h, i + Math.round(y * 2) + route.length);
+          g.fillStyle = "#3a4755";            // opening vent along the top of each pane
+          g.fillRect(from + 0.05 + i * step, y + h * 0.76, step - 0.07, 0.03);
+        }
       };
       if (decks === 2) {
         windows(3.18, 0.9, 0.3, 8);
@@ -125,12 +155,32 @@
         g.fillStyle = "#c9ced6";
         g.fillRect(x + w / 2 - 0.15, 1.1, 0.04, 0.55);
         g.fillRect(x + w / 2 + 0.11, 1.1, 0.04, 0.55);
+        g.fillStyle = "#e8b923";               // yellow handrails and step edge
+        g.fillRect(x + 0.2, 0.62, 0.035, 1.25);
+        g.fillRect(x + w - 0.24, 0.62, 0.035, 1.25);
+        g.fillRect(x + 0.07, 0.46, w - 0.14, 0.05);
       }
+      // panel seams, amber side lamps, engine vent, fuel flap
+      g.fillStyle = "rgba(0,0,0,.16)";
+      for (let x = 1.95; x < L - 0.6; x += 1.45) g.fillRect(x, 0.45, 0.022, decks === 2 ? 0.95 : 0.85);
+      g.fillRect(0.2, 0.74, L - 0.4, 0.022);
+      for (const x of [2.0, 5.3, 8.1, L - 1.6]) box(g, x, 0.62, 0.17, 0.08, 0.03, "#f59e0b");
+      for (let i = 0; i < 6; i++) box(g, L - 1.25, 0.82 + i * 0.09, 0.7, 0.045, 0.02, "rgba(0,0,0,.45)");
+      box(g, L - 2.55, 0.85, 0.34, 0.3, 0.05, "rgba(0,0,0,.14)");
+      // side route display beside the front door
+      const signY = decks === 2 ? 2.66 : 2.5;
+      box(g, 1.95, signY, 1.0, 0.34, 0.04, "#0b0f14");
+      lettering(g, route, 2.45, signY + 0.17, 0.28);
       for (const x of axles) {
         g.fillStyle = "#101216";
         g.beginPath();
         g.arc(x, WHEEL, WHEEL + 0.12, 0, Math.PI);
         g.fill();
+        g.strokeStyle = "#2b3038";             // wheel arch trim
+        g.lineWidth = 0.07;
+        g.beginPath();
+        g.arc(x, WHEEL, WHEEL + 0.14, 0, Math.PI);
+        g.stroke();
       }
       box(g, L - 0.42, 0.9, 0.12, 0.5, 0.03, "#e5383b");
     });
@@ -154,6 +204,23 @@
         glass(g, 0.13, 1.12, w - 0.26, 1.34, 0.25);
         lettering(g, route, w / 2, 2.68, 0.36);
       }
+      // driver and wheel behind the windscreen, then the wipers
+      box(g, w * 0.62, 1.14, 0.5, 0.42, 0.16, "#5b8fb9");
+      g.fillStyle = "#c89a7c";
+      g.beginPath();
+      g.arc(w * 0.62 + 0.25, 1.72, 0.14, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = "#05070a";
+      g.lineWidth = 0.045;
+      g.beginPath();
+      g.arc(w * 0.62 + 0.25, 1.2, 0.2, 0, Math.PI);
+      g.moveTo(w * 0.2, 1.14);
+      g.lineTo(w * 0.46, 1.72);
+      g.moveTo(w * 0.55, 1.14);
+      g.lineTo(w * 0.81, 1.72);
+      g.stroke();
+      for (let i = 0; i < 3; i++) box(g, w / 2 - 0.36, 0.77 + i * 0.07, 0.72, 0.03, 0.015, "rgba(0,0,0,.4)");
+      for (const x of [0.07, w - 0.19]) box(g, x, 0.91, 0.12, 0.14, 0.04, "#f59e0b");
       for (const x of [0.28, 0.5, w - 0.5, w - 0.28]) {
         g.fillStyle = "#fff6d5";
         g.beginPath();
@@ -197,6 +264,11 @@
     disc(WHEEL, 0.34, dark, 0);
     disc(0.33, 0.03, rimMaterial, 0.18);
     disc(0.11, 0.06, flat("#6b7280"), 0.2);
+    for (const [radius, tube, material] of [[0.33, 0.028, flat("#8b929c")], [0.43, 0.012, flat("#34373d")]]) {   // rim edge, tyre wall
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, tube, 8, 32), material);
+      ring.position.z = 0.185;
+      group.add(ring);
+    }
     for (let i = 0; i < 6; i++) {       // wheel nuts, so the turning shows
       const nut = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), dark);
       nut.position.set(Math.cos((i * Math.PI) / 3) * 0.22, Math.sin((i * Math.PI) / 3) * 0.22, 0.2);
@@ -260,7 +332,12 @@
       bus.add(unit);
     }
 
-    const near = side(livery, decks, axles);
+    for (const x of decks === 2 ? [-3.4, 0, 3.6] : [-4.4, 4.9]) {      // roof hatches
+      const hatch = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.12, 1.1), flat("#e5e7eb"));
+      hatch.position.set(x, top + 0.1, 0);
+      bus.add(hatch);
+    }
+    const near = side(livery, decks, axles, route);
     near.position.z = WIDTH / 2 + 0.012;
     bus.add(near);
     const face = front(livery, decks, route);

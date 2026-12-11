@@ -3,10 +3,10 @@
 // so the gaps between them are uneven but they can never run into each other.
 // A plain script rather than a module, so the page also works when opened straight from disk.
 (() => {
-  const SPEED = 5.5;      // metres per second
-  const DWELL = 1.8;      // seconds standing at the stop
-  const RAMP = 2;         // seconds to pull away, and to brake
-  const HEADWAYS = [8.8, 12.4, 8.6, 14.5, 9.6, 8.7, 11.8, 10.2];   // seconds between arrivals; wide enough not to tailgate
+  const SPEED = 11;      // metres per second
+  const DWELL = 0.9;      // seconds standing at the stop
+  const RAMP = 1;         // seconds to pull away, and to brake
+  const HEADWAYS = [4.4, 6.2, 4.3, 7.25, 4.8, 4.35, 5.9, 5.1];   // seconds between arrivals; wide enough not to tailgate
 
   const PERIOD = HEADWAYS.reduce((sum, h) => sum + h, 0);
   const LOOP = SPEED * (PERIOD - DWELL - RAMP);       // metres
