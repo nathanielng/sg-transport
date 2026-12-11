@@ -36,8 +36,11 @@
   .button { transition: transform .15s, box-shadow .15s; display: inline-block; padding: 0.7rem 1.2rem; border-radius: 0.6rem; border: 1px solid var(--line); text-decoration: none; font-weight: 600; color: var(--text); background: var(--card); margin: 0 0.5rem 0.5rem 0; }
   .button:hover { transform: translateY(-2px); box-shadow: 0 8px 18px rgba(0,0,0,.12); }
   .button.primary { background: #047857; border-color: #047857; color: #fff; }
-  .phone { justify-self: center; width: min(300px, 100%); padding: 10px; border-radius: 2.2rem; background: #111827; box-shadow: 0 20px 50px rgba(0,0,0,.25); }
-  .phone img { animation: appear .35s ease; display: block; width: 100%; height: auto; border-radius: 1.7rem; }
+  /* An iPhone with a 390 x 844 point screen: status bar 47, app 763, home indicator 34. */
+  .phone { justify-self: center; width: min(280px, 100%); margin: 0 auto; padding: 9px; border-radius: 3.1rem; background: #111827; box-shadow: inset 0 0 0 2px #3b4454, 0 20px 50px rgba(0,0,0,.25); }
+  .screen { overflow: hidden; border-radius: 2.55rem; background: #fff; }
+  .screen svg { display: block; width: 100%; height: auto; }
+  .screen img { animation: appear .35s ease; display: block; width: 100%; height: auto; }
   .tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem; margin-top: 0.9rem; }
   .tabs button { font: inherit; font-size: 0.85rem; padding: 0.35rem 0.75rem; border-radius: 2rem; border: 1px solid var(--line); background: var(--card); color: var(--muted); cursor: pointer; }
   .tabs button[aria-pressed="true"] { background: var(--green-soft); color: var(--green); border-color: transparent; font-weight: 600; }
@@ -122,7 +125,17 @@
       <ul class="facts"><li>No app store</li><li>No sign-in</li><li>Open source (MIT)</li></ul>
     </div>
     <div>
-      <div class="phone"><img id="shot" src="screenshots/favorites.png" width="750" height="1350" alt="Favorites tab with stops grouped by distance and live arrival times"></div>
+      <div class="phone"><div class="screen">
+        <svg viewBox="0 0 390 47" aria-hidden="true">
+          <text x="62" y="32" text-anchor="middle" font-size="17" font-weight="600" fill="#000">9:41</text>
+          <rect x="132" y="11" width="126" height="37" rx="18.5" fill="#000"/>
+          <path d="M289 31h3v-4h-3zM294.5 31h3v-6h-3zM300 31h3v-8.5h-3zM305.5 31h3v-11h-3z" fill="#000"/>
+          <path d="M316 23.5q8-7 16 0M319.5 27q4.5-4 9 0" fill="none" stroke="#000" stroke-width="2.4"/><circle cx="324" cy="30" r="1.8" fill="#000"/>
+          <rect x="340" y="19.5" width="24" height="12" rx="3.5" fill="none" stroke="#000" stroke-opacity=".4"/><rect x="342" y="21.5" width="20" height="8" rx="2" fill="#000"/><path d="M366 23.5v4" stroke="#000" stroke-opacity=".4" stroke-width="2"/>
+        </svg>
+        <img id="shot" src="screenshots/favorites.png" width="780" height="1526" alt="Favorites tab with stops grouped by distance and live arrival times">
+        <svg viewBox="0 0 390 34" aria-hidden="true"><rect x="126" y="21" width="138" height="5" rx="2.5" fill="#000"/></svg>
+      </div></div>
       <div class="tabs" role="group" aria-label="Choose a screenshot">
         <button type="button" data-shot="favorites" aria-pressed="true" data-alt="Favorites tab with stops grouped by distance and live arrival times">Favorites</button>
         <button type="button" data-shot="nearby" aria-pressed="false" data-alt="Nearby tab with favorite stops listed first">Nearby</button>
