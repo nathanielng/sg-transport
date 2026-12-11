@@ -52,7 +52,11 @@
   .dist { float: right; color: var(--text-muted); }
   .arrivals { margin-top: 0.35rem; font-size: 0.9rem; color: var(--text); }
   .star-btn { position: absolute; right: 0; top: 0.6rem; background: none; border: none; font-size: 1.2rem; padding: 0.2rem 0.4rem; cursor: pointer; width: auto; }
-  .remove-btn { position: absolute; right: 0; top: 0.6rem; background: none; border: none; font-size: 0.85rem; color: var(--danger); padding: 0.2rem 0.4rem; cursor: pointer; width: auto; }
+  .fav-row { display: flex; align-items: center; gap: 0.5rem; }
+  .fav-text { flex: 1; min-width: 0; }
+  .icon-btn { flex: none; width: 2.5rem; height: 2.5rem; padding: 0; display: grid; place-items: center; background: var(--toggle-bg); color: var(--accent); cursor: pointer; }
+  .icon-btn.danger { color: var(--danger); }
+  .arrivals:empty { display: none; }
   .add-favorite { display: flex; gap: 0.4rem; margin: 0.5rem 0; }
   .add-favorite input { flex: 1; padding: 0.6rem; font-size: 0.95rem; border-radius: 0.5rem; border: 1px solid var(--input-border); background: var(--bg); color: var(--text); }
   .add-favorite button { width: auto; padding: 0.6rem 0.9rem; }
@@ -64,7 +68,6 @@
   .popup-arrivals { margin-top: 0.35rem; font-size: 0.85rem; }
   .text-muted { color: var(--text-muted); }
   .text-faint { color: var(--text-faint); }
-  .refresh-btn { width: auto; padding: 0.4rem 0.7rem; font-size: 0.85rem; }
 </style>
 </head>
 <body>
@@ -114,7 +117,6 @@
   <div id="map"></div>
 
   <script>
-    // Filled in at deploy time by scripts/deploy-frontend.sh — never committed with real values.
     const API_URL = "/api";
     const FAVORITES_KEY = "busStopFavorites";
     const THEME_KEY = "busStopTheme";
@@ -292,12 +294,19 @@
           const showSub = subtitle && f.label !== subtitle;
           return `
         <li data-code="${f.code}">
-          <button class="remove-btn" data-action="remove" data-code="${f.code}">remove</button>
-          <span class="code">${title}</span> <span class="text-faint">(${f.code})</span><br/>
-          ${showSub ? `<span class="text-muted" style="font-size:0.85rem">${subtitle}</span><br/>` : ""}
-          <div class="arrivals" id="fav-arrivals-${f.code}">
-            <button class="refresh-btn" data-action="refresh" data-code="${f.code}">↻ Load arrivals</button>
+          <div class="fav-row">
+            <div class="fav-text">
+              <span class="code">${title}</span> <span class="text-faint">(${f.code})</span>
+              ${showSub ? `<br/><span class="text-muted" style="font-size:0.85rem">${subtitle}</span>` : ""}
+            </div>
+            <button class="icon-btn" data-action="refresh" data-code="${f.code}" aria-label="Reload arrivals" title="Reload arrivals">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></svg>
+            </button>
+            <button class="icon-btn danger" data-action="remove" data-code="${f.code}" aria-label="Remove favorite" title="Remove favorite">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+            </button>
           </div>
+          <div class="arrivals" id="fav-arrivals-${f.code}"></div>
         </li>`;
         })
         .join("");
