@@ -45,9 +45,9 @@
 <text x="360" y="153" class="note" text-anchor="middle">+ API key</text>
 <path d="M492 136L608 136" fill="none" stroke="#5f6b7a" stroke-width="1.6" marker-end="url(#a)"/>
 <path d="M262 207L262 234" fill="none" stroke="#5f6b7a" stroke-width="1.6" marker-end="url(#a)"/>
-<path d="M676 124L880 124Q890 124 890 114L890 108Q890 98 900 98L904 98" fill="none" stroke="#5f6b7a" stroke-width="1.6" marker-end="url(#a)"/>
-<path d="M676 124L880 124Q890 124 890 134L890 168Q890 178 900 178L904 178" fill="none" stroke="#5f6b7a" stroke-width="1.6" marker-end="url(#a)"/>
-<path d="M676 150L796 150Q806 150 806 160L806 236" fill="none" stroke="#5f6b7a" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M676 124L890 124Q890 124 890 124L890 98Q890 98 890 98L904 98" fill="none" stroke="#5f6b7a" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M676 124L890 124Q890 124 890 124L890 178Q890 178 890 178L904 178" fill="none" stroke="#5f6b7a" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M676 150L806 150Q806 150 806 150L806 236" fill="none" stroke="#5f6b7a" stroke-width="1.6" marker-end="url(#a)"/>
 <text x="798" y="196" class="note" text-anchor="end">login</text>
 <rect x="8" y="442" width="136" height="52" rx="10" fill="#f6f8fa" stroke="#d0d7de" />
 <text x="76" y="465" class="label" text-anchor="middle">GitHub</text>
