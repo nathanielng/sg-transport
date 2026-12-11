@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""
+Run the web app on your own computer, without AWS.
+
+Serves bus-index.html and answers /api/* with the same code the Lambda runs (build/app.py).
+Needs only Python 3. Keys come from the environment or from .env:
+
+    LTA_API_KEY       required
+    ONEMAP_EMAIL      optional, with ONEMAP_PASSWORD: postal code and address search
+
+Usage:  python3 local_server.py [--port 8000]
+"""
+import argparse
+import http.server
+import os
+import sys
+import tempfile
+import urllib.parse
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+# The only files served. Anything else, including .env, is not reachable.
+FILES = {
+    "/bus/index.html": (ROOT / "bus-index.html", "text/html; charset=utf-8"),
+    "/bus/apple-touch-icon.png": (ROOT / "build" / "apple-touch-icon.png", "image/png"),
+}
+
+
+def load_env(path):
+    """Read KEY=value lines. Variables already set in the environment win."""
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, value = line.split("=", 1)
+            os.environ.setdefault(key.replace("export ", "").strip(), value.strip().strip("\"'"))
+
+
+def load_app():
+    load_env(ROOT / ".env")
+    if not os.environ.get("LTA_API_KEY"):
+        sys.exit("LTA_API_KEY is not set. Copy .env.example to .env and fill it in.")
+    has_onemap = bool(os.environ.get("ONEMAP_EMAIL") and os.environ.get("ONEMAP_PASSWORD"))
+    os.environ["ONEMAP_PARAM_PREFIX"] = "local" if has_onemap else ""
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(ROOT / "build"))
+    import app
+
+    app.CACHE = str(Path(tempfile.gettempdir()) / "bus-stop-finder-stops.json")
+    # On AWS the OneMap login comes from Parameter Store; here it comes from the environment.
+    app.onemap_login = lambda: {"email": os.environ["ONEMAP_EMAIL"], "password": os.environ["ONEMAP_PASSWORD"]}
+    return app, has_onemap
+
+
+def make_handler(app):
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def send(self, status, content_type, body):
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            url = urllib.parse.urlsplit(self.path)
+            if url.path == "/":
+                self.send_response(302)
+                self.send_header("Location", "/bus/index.html")
+                self.end_headers()
+            elif url.path in FILES:
+                path, content_type = FILES[url.path]
+                self.send(200, content_type, path.read_bytes())
+            elif url.path.startswith("/api/"):
+                event = {"path": url.path[4:], "queryStringParameters": dict(urllib.parse.parse_qsl(url.query))}
+                result = app.lambda_handler(event, None)
+                self.send(result["statusCode"], "application/json", result["body"].encode())
+            else:
+                self.send(404, "text/plain", b"Not found")
+
+    return Handler
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Run Bus Stop Finder locally")
+    parser.add_argument("--port", type=int, default=8000)
+    args = parser.parse_args()
+    app, has_onemap = load_app()
+    # Listen on this computer only
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(app))
+    print(f"Bus Stop Finder: http://localhost:{args.port}  (Ctrl+C to stop)")
+    if not has_onemap:
+        print("Postal code and address search is off. Set ONEMAP_EMAIL and ONEMAP_PASSWORD to turn it on.")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print()
+
+
+if __name__ == "__main__":
+    main()

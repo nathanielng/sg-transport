@@ -2,12 +2,12 @@
 
 Find Singapore bus stops and check live bus arrivals, using the LTA DataMall API. This repo has two parts:
 
-- **Web app** (AWS): a mobile-friendly page and a serverless API. See [Web app](#web-app-aws).
+- **Web app**: a mobile-friendly page and a small API. Run it on your computer or on AWS. See [Web app](#web-app).
 - **`bus_stop_finder.py`**: a command-line tool that runs locally. See [CLI.md](CLI.md).
 
 [Project page](https://nathanielng.github.io/sg-transport/)
 
-## Web app (AWS)
+## Web app
 
 | Favorites | Nearby | Map |
 |:---:|:---:|:---:|
@@ -27,7 +27,17 @@ Find Singapore bus stops and check live bus arrivals, using the LTA DataMall API
 - Favorites and the light/dark theme stay in the browser's `localStorage`
 - Has an iPhone home screen icon
 
-### How it works
+### Three ways to run it
+
+| Option | What you need | Good for |
+|---|---|---|
+| [1. On your computer](#option-1-run-it-on-your-computer) | Python 3 and an LTA DataMall key | Trying it out and development |
+| [2. CloudFormation](#option-2-deploy-with-cloudformation) | An AWS account and the AWS CLI | Hosting it, to use on your phone |
+| [3. GitHub push](#option-3-deploy-on-every-github-push) | Option 2's needs, your own fork, and an existing CloudFront distribution and S3 bucket | Releasing changes automatically with CodePipeline |
+
+Get a free LTA DataMall key [here](https://datamall.lta.gov.sg/content/datamall/en/request-for-api.html).
+
+### How it works on AWS
 
 ```
 Browser
@@ -62,6 +72,7 @@ The Lambda caches the full stop list in `/tmp` for 24 hours. The first call afte
 | Path | What it is |
 |---|---|
 | `bus-index.html` | The web page |
+| `local_server.py` | Runs the app on your computer (option 1) |
 | `build/app.py` | API Lambda code |
 | `build/keyfn.py` | Custom resource: creates or reads the API key in Parameter Store |
 | `build/pagefn.py` | Custom resource: uploads the page and icon to S3 |
@@ -73,7 +84,18 @@ The Lambda caches the full stop list in `/tmp` for 24 hours. The first call afte
 
 After changing the page or anything in `build/`, run `python3 build/build.py` and commit the regenerated `bus-stop-finder.yaml`.
 
-### Deploy directly with CloudFormation
+### Option 1: Run it on your computer
+
+```bash
+git clone https://github.com/nathanielng/sg-transport.git
+cd sg-transport
+cp .env.example .env        # then add your LTA_API_KEY
+python3 local_server.py
+```
+
+Open http://localhost:8000. No packages or AWS account are needed. `local_server.py` serves the page and runs the same API code as the Lambda. It listens on your computer only, so you cannot open it from your phone.
+
+### Option 2: Deploy with CloudFormation
 
 The generated template is self-contained. With the defaults, it creates everything, including the CloudFront distribution. It is larger than 51,200 bytes, so CloudFormation needs an S3 bucket of yours to upload it to:
 
@@ -97,7 +119,7 @@ Open the address in the `AppUrl` output.
 
 The stack owns `bus/index.html` and the icon in the bucket, so deleting the stack deletes them.
 
-### Pipeline (optional)
+### Option 3: Deploy on every GitHub push
 
 `pipeline.yaml` creates a CodePipeline, CodeBuild project, artifact bucket and IAM roles. A push to `main` on GitHub builds the template and deploys the app stack.
 
@@ -124,7 +146,9 @@ Anyone who can push to `main` can deploy to your AWS account, so protect the Git
 
 1. Register a free [OneMap account](https://www.onemap.gov.sg/apidocs/register).
 2. In Parameter Store, create two SecureStrings: `/bus-stop-finder/onemap-email` and `/bus-stop-finder/onemap-password`.
-3. Set `OneMapParameterPrefix=/bus-stop-finder/onemap` on the pipeline stack, then release.
+3. Set the parameter `OneMapParameterPrefix=/bus-stop-finder/onemap` on the app stack (option 2) or the pipeline stack (option 3), then deploy.
+
+For option 1, put `ONEMAP_EMAIL` and `ONEMAP_PASSWORD` in `.env` instead.
 
 The Lambda reads the login when it needs a new token, so the password is not in the template or the Lambda environment.
 
