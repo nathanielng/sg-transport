@@ -25,10 +25,11 @@
     yellow: { top: "#f0b62f", mid: "#fbf3da", low: "#8c5a16" },
     green:  { top: "#58ad4f", mid: "#e9f5e4", low: "#25653a" },
   };
-  // Made-up service numbers for the demo stop
+  // Made-up service numbers for the demo stop. The last value is how full the bus is:
+  // true = standing room only (LTA's arrival data reports this for real buses).
   const FLEET = [
-    ["coral", 2, "07"], ["yellow", 1, "015"], ["green", 2, "042"], ["coral", 1, "03"],
-    ["yellow", 2, "088"], ["green", 1, "021"], ["coral", 2, "054"], ["yellow", 1, "08"],
+    ["coral", 2, "07", true], ["yellow", 1, "015", false], ["green", 2, "042", false], ["coral", 1, "03", true],
+    ["yellow", 2, "088", false], ["green", 1, "021", false], ["coral", 2, "054", true], ["yellow", 1, "08", false],
   ];
   const STOP_CODE = "00000";
 
@@ -90,20 +91,34 @@
   }
 
   // The side with the doors. x runs from the front (0) to the back.
-  // Seat backs and a few passengers, seen through one window.
-  function cabin(g, x, y, w, h, n) {
+  function passenger(g, cx, y, h, n, tall) {
+    const height = tall ? h * 0.66 : h * 0.42;
+    box(g, cx - 0.17, y - 0.05, 0.34, height, 0.13, ["#5b8fb9", "#c9ced6", "#7aa874", "#8d6aa8", "#d08770"][n % 5]);
+    g.fillStyle = ["#c89a7c", "#a9755a", "#e0b79a"][n % 3];
+    g.beginPath();
+    g.arc(cx, y + height + 0.07, 0.125, 0, Math.PI * 2);
+    g.fill();
+  }
+
+  // Seats and passengers, seen through one window. A full bus has every seat taken, and people
+  // standing where that is allowed (not on the upper deck); otherwise only a few are on board.
+  function cabin(g, x, y, w, h, n, full, aisle) {
     g.save();
     g.beginPath();
     g.rect(x, y, w, h);
     g.clip();
     for (const at of [0.12, 0.58]) box(g, x + w * at, y - 0.05, w * 0.24, h * 0.38, 0.07, "#a4503f");
-    if (n % 3 !== 1) {
-      const cx = x + w * (n % 2 ? 0.36 : 0.74);
-      box(g, cx - 0.19, y - 0.05, 0.38, h * 0.42, 0.14, ["#5b8fb9", "#c9ced6", "#7aa874", "#8d6aa8"][n % 4]);
-      g.fillStyle = "#c89a7c";
-      g.beginPath();
-      g.arc(cx, y + h * 0.52, 0.13, 0, Math.PI * 2);
-      g.fill();
+    if (full) {
+      passenger(g, x + w * 0.3, y, h, n, false);
+      passenger(g, x + w * 0.75, y, h, n + 2, false);
+      if (aisle) {
+        g.fillStyle = "#e8b923";               // grab rail, with people holding on
+        g.fillRect(x, y + h * 0.9, w, 0.035);
+        passenger(g, x + w * 0.52, y, h, n + 3, true);
+        if (n % 2) passenger(g, x + w * 0.1, y, h, n + 1, true);
+      }
+    } else if (n % 4 === 0) {
+      passenger(g, x + w * (n % 8 ? 0.3 : 0.74), y, h, n, false);
     }
     g.fillStyle = "rgba(255,255,255,.13)";      // reflection across the pane
     g.beginPath();
@@ -115,7 +130,7 @@
     g.restore();
   }
 
-  function side(livery, decks, axles, route) {
+  function side(livery, decks, axles, route, full) {
     const top = decks === 2 ? 4.4 : 3.05;
     const L = LENGTH[decks];
     return painted(L - 0.5, 0.35, top - 0.05, (g) => {
@@ -129,18 +144,18 @@
       g.fillStyle = livery.top;
       g.fillRect(0, top - 0.24, L, 0.19);
 
-      const windows = (y, h, from, count) => {
+      const windows = (y, h, from, count, aisle = true) => {
         box(g, from, y - 0.05, L - 0.35 - from, h + 0.1, 0.14, "#0c0f13");
         const step = (L - 0.45 - from) / count;
         for (let i = 0; i < count; i++) {
           glass(g, from + 0.05 + i * step, y, step - 0.07, h);
-          cabin(g, from + 0.05 + i * step, y, step - 0.07, h, i + Math.round(y * 2) + route.length);
+          cabin(g, from + 0.05 + i * step, y, step - 0.07, h, i + Math.round(y * 2) + route.length, full, aisle);
           g.fillStyle = "#3a4755";            // opening vent along the top of each pane
           g.fillRect(from + 0.05 + i * step, y + h * 0.76, step - 0.07, 0.03);
         }
       };
       if (decks === 2) {
-        windows(3.18, 0.9, 0.3, 8);
+        windows(3.18, 0.9, 0.3, 8, false);
         windows(1.5, 1.0, 1.9, 7);
       } else {
         windows(1.4, 1.34, 1.9, 8);
@@ -319,7 +334,7 @@
   }
 
   // A bus facing -x (it drives to the left), centred on x = 0.
-  function makeBus([colour, decks, route]) {
+  function makeBus([colour, decks, route, full]) {
     const livery = LIVERIES[colour];
     const top = decks === 2 ? 4.4 : 3.05;
     const axles = decks === 2 ? [2.45, 9.3, 10.7] : [2.65, 9.5];
@@ -337,7 +352,7 @@
       hatch.position.set(x, top + 0.1, 0);
       bus.add(hatch);
     }
-    const near = side(livery, decks, axles, route);
+    const near = side(livery, decks, axles, route, full);
     near.position.z = WIDTH / 2 + 0.012;
     bus.add(near);
     const face = front(livery, decks, route);
@@ -441,7 +456,7 @@
   screen.innerHTML = `<div class="board-head"><b>Demo Stop</b> <span>${STOP_CODE}</span><em>Simulated</em></div><ol></ol>`;
   const rows = [0, 1, 2, 3].map(() => {
     const row = document.createElement("li");
-    row.append(document.createElement("b"), document.createElement("span"));
+    row.append(document.createElement("b"), document.createElement("span"), document.createElement("small"));
     screen.querySelector("ol").append(row);
     return row;
   });
@@ -449,12 +464,15 @@
 
   function showArrivals(states) {
     states
-      .map((state, i) => ({ ...state, route: FLEET[i][2] }))
+      .map((state, i) => ({ ...state, route: FLEET[i][2], full: FLEET[i][3] }))
       .sort((x, y) => x.eta - y.eta)
       .slice(0, rows.length)
       .forEach((bus, i) => {
         const when = bus.atStop ? "Arr" : `${Math.ceil(bus.eta)} min`;   // one second here stands for a minute
-        const [route, time] = rows[i].children;
+        const [route, time, load] = rows[i].children;
+        const room = bus.full ? "Standing" : "Seats";
+        if (load.textContent !== room) load.textContent = room;
+        rows[i].classList.toggle("full", bus.full);
         if (route.textContent !== bus.route) route.textContent = bus.route;
         if (time.textContent !== when) time.textContent = when;
         rows[i].classList.toggle("soon", bus.atStop || bus.eta <= 3);
