@@ -82,13 +82,13 @@ def make_handler(app):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Run Bus Stop Finder locally")
+    parser = argparse.ArgumentParser(description="Run Singapore Bus & Train locally")
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args()
     app, has_onemap = load_app()
     # Listen on this computer only
     server = http.server.ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(app))
-    print(f"Bus Stop Finder: http://localhost:{args.port}  (Ctrl+C to stop)")
+    print(f"Singapore Bus & Train: http://localhost:{args.port}  (Ctrl+C to stop)")
     if not has_onemap:
         print("Postal code and address search is off. Set ONEMAP_EMAIL and ONEMAP_PASSWORD to turn it on.")
     try:

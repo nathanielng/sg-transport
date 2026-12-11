@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bus Stop Finder: live bus arrivals in Singapore</title>
-<meta name="description" content="A small, self-hosted web app for finding Singapore bus stops and checking live arrivals, built on AWS serverless.">
+<title>Singapore Bus &amp; Train</title>
+<meta name="description" content="A small, self-hosted web app for Singapore bus arrivals, MRT and LRT stations and service alerts, built on AWS serverless.">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23047857'/%3E%3Crect x='9' y='7' width='14' height='16' rx='3' fill='%23fff'/%3E%3Crect x='11' y='10' width='10' height='6' rx='1' fill='%23047857'/%3E%3Ccircle cx='12.5' cy='20' r='1.4' fill='%23047857'/%3E%3Ccircle cx='19.5' cy='20' r='1.4' fill='%23047857'/%3E%3C/svg%3E">
 <script>
   // Apply a saved choice before the page is drawn, to avoid a flash of the other theme.
@@ -96,7 +96,7 @@
   h2 { font-size: clamp(1.6rem, 3vw, 2rem); letter-spacing: -0.02em; margin: 3.5rem 0 1.25rem; }
   .sub { margin: -0.75rem 0 1.5rem; color: var(--muted); }
   .band { margin-top: 3.5rem; padding-bottom: 3.5rem; background: var(--tint); border-block: 1px solid var(--line); }
-  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; list-style: none; padding: 0; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; list-style: none; padding: 0; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 0.9rem; padding: 1.1rem; }
   .grid .card { transition: transform .15s, border-color .15s; }
   .grid .card:hover { transform: translateY(-3px); border-color: var(--green); }
@@ -127,7 +127,7 @@
 
 <header>
   <div class="wrap">
-    <a class="brand" href="#top"><svg width="32" height="32" aria-hidden="true"><use href="#logo"/></svg> Bus Stop Finder</a>
+    <a class="brand" href="#top"><svg width="32" height="32" aria-hidden="true"><use href="#logo"/></svg> Singapore Bus &amp; Train</a>
     <nav aria-label="Page sections">
       <a class="section-link" href="#features">Features</a>
       <a class="section-link" href="#how">How to use</a>
@@ -143,9 +143,9 @@
 <div class="hero-band">
   <section class="hero wrap">
     <div>
-      <p class="eyebrow">Live bus arrivals · Singapore</p>
-      <h1>Know when your bus <em>is coming</em></h1>
-      <p class="lead">A small web app for Singapore bus stops. Save your regular stops, find the ones around you and see live arrivals. Run it on your computer, or host it in your own AWS account.</p>
+      <p class="eyebrow">Bus arrivals and MRT stations</p>
+      <h1>Singapore <em>Bus &amp; Train</em></h1>
+      <p class="lead">A small web app for Singapore public transport. Save your regular bus stops, see live arrivals, and find MRT and LRT stations. Run it on your computer, or host it in your own AWS account.</p>
       <a class="button primary" href="#run">Run it yourself</a>
       <a class="button" href="https://github.com/nathanielng/sg-transport">View the code</a>
       <ul class="facts"><li>No app store</li><li>No sign-in</li><li>Open source (MIT)</li></ul>
@@ -215,6 +215,16 @@
       <svg class="icon" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
       <h3>Arrivals at a glance</h3>
       <p>Each bus gets its own tile, and buses about to arrive stand out.</p>
+    </li>
+    <li class="card">
+      <svg class="icon" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="14" rx="4"/><path d="M5 10h14M9 13.500h.1M15 13.500h.1M8 17l-2 4M16 17l2 4"/></svg>
+      <h3>MRT and LRT stations</h3>
+      <p>Search for a station to see the bus stops around it, or zoom in on the map.</p>
+    </li>
+    <li class="card">
+      <svg class="icon" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5L22 20H2z"/><path d="M12 10v4M12 17.2v.1"/></svg>
+      <h3>Service alerts</h3>
+      <p>A warning button appears when LTA has train or bus notices, and turns red during a train disruption.</p>
     </li>
   </ul>
 </section>

@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
-  Bus Stop Finder. API Gateway + Lambda (LTA DataMall proxy) behind a CloudFront
+  Singapore Bus & Train. API Gateway + Lambda (LTA DataMall proxy) behind a CloudFront
   /api/* path that adds the API key server-side, so the key never reaches the browser.
   Each of CloudFront, the S3 bucket and the key (Parameter Store SecureString) is
   either created or taken from an existing resource, depending on the parameters.
@@ -148,7 +148,7 @@ Resources:
   ApiFunction:
     Type: AWS::Lambda::Function
     Properties:
-      Description: Bus Stop Finder - proxies LTA DataMall (nearby, stop, arrival)
+      Description: Singapore Bus & Train - proxies LTA DataMall and OneMap
       Runtime: python3.12
       Handler: index.lambda_handler
       MemorySize: 256
@@ -400,7 +400,7 @@ Resources:
     Properties:
       DistributionConfig:
         Enabled: true
-        Comment: !Sub "${AWS::StackName} bus stop finder"
+        Comment: !Sub "${AWS::StackName} Singapore Bus & Train"
         HttpVersion: http2and3
         IPV6Enabled: true
         PriceClass: PriceClass_200
