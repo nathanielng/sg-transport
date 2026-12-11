@@ -1,9 +1,11 @@
 import json, os, re, time, urllib.request, urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 from math import radians, cos, sin, sqrt, atan2
 
 KEY = os.environ["LTA_API_KEY"]
 BASE = "https://datamall2.mytransport.sg/ltaodataservice/"
 CACHE = "/tmp/stops.json"
+ROUTES_CACHE = "/tmp/first_last.json"
 TTL = 86400
 ONEMAP = "https://www.onemap.gov.sg/api/"
 # Parameter Store prefix of the OneMap login (<prefix>-email, <prefix>-password). Empty = place search is off.
@@ -132,6 +134,59 @@ def places(q):
  return out[:3]
 
 
+def route_page(i):
+ for attempt in (1, 2, 3):
+  try:
+   return lta("BusRoutes", **{"$skip": i * 500}).get("value", [])
+  except urllib.error.URLError:
+   if attempt == 3:
+    raise
+   time.sleep(0.5)
+
+
+def build_first_last(rows):
+ """{stop code: [[service, weekday first, last, Saturday first, last, Sunday first, last], ...]}"""
+ end, at = {}, {}
+ for r in rows:
+  route = (r["ServiceNo"], r["Direction"])
+  end[route] = max(end.get(route, 0), r["StopSequence"])
+  at.setdefault((r["BusStopCode"], r["ServiceNo"]), []).append(r)
+ out = {}
+ for (code, service), found in at.items():
+  # where a route also ends here, show the departing times rather than the arriving ones
+  departing = [r for r in found if r["StopSequence"] < end[(service, r["Direction"])]] or found
+  seen = set()
+  for r in sorted(departing, key=lambda r: r["StopSequence"]):
+   if r["Direction"] not in seen:
+    seen.add(r["Direction"])
+    out.setdefault(code, []).append([service] + [r[d + k] for d in ("WD_", "SAT_", "SUN_") for k in ("FirstBus", "LastBus")])
+ return out
+
+
+routes = {"at": 0, "stops": {}}
+
+
+# LTA only serves the route table whole (about 27,000 rows), so fetch it once a day and keep it.
+def first_last():
+ if time.time() - routes["at"] < TTL:
+  return routes["stops"]
+ if os.path.exists(ROUTES_CACHE) and time.time() - os.path.getmtime(ROUTES_CACHE) < TTL:
+  with open(ROUTES_CACHE) as f:
+   routes.update(at=os.path.getmtime(ROUTES_CACHE), stops=json.load(f))
+  return routes["stops"]
+ rows, start, done = [], 0, False
+ with ThreadPoolExecutor(8) as pool:
+  while not done:
+   pages = list(pool.map(route_page, range(start, start + 8)))
+   rows += [r for page in pages for r in page]
+   done = any(len(page) < 500 for page in pages)
+   start += 8
+ routes.update(at=time.time(), stops=build_first_last(rows))
+ with open(ROUTES_CACHE, "w") as f:
+  json.dump(routes["stops"], f)
+ return routes["stops"]
+
+
 alerts_cache = {"at": 0, "body": None}
 # LTA's alert feed carries bus notices as well as train ones.
 TRAIN_WORDS = re.compile(r"\b(MRT|LRT|train|trains|NSL|EWL|NEL|CCL|DTL|TEL|BPLRT|SKLRT|PGLRT)\b", re.I)
@@ -203,6 +258,10 @@ def lambda_handler(event, context):
     if s["BusStopCode"] == p["code"]:
      return resp(200, view(s))
    return resp(404, {"error": "bus stop not found"})
+  if path.endswith("/firstlast"):
+   if not p.get("code"):
+    return resp(400, {"error": "code query parameter is required"})
+   return resp(200, {"services": first_last().get(p["code"], [])})
   if path.endswith("/alerts"):
    return resp(200, train_alerts())
   return resp(404, {"error": "not found"})

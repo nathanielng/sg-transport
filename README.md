@@ -25,6 +25,8 @@ Singapore bus stops, live bus arrivals, MRT and LRT stations and service alerts,
 - **Nearby** tab: stops within 500 m of you, with your favorites in their own section
 - **Map** tab: pins for nearby stops, plus amber star pins for all your favorites. Tap a pin for arrivals and to add or remove a favorite. After moving the map, **Search this area** shows up to 10 stops nearest its centre (within 1 km)
 - Searching a station name lists matching MRT and LRT stations; pick one for the bus stops within 500 m. Zoom in on the map to see stations
+- Arrivals show whether each bus has seats, standing room or limited standing
+- **First and last bus** under a stop's arrivals lists each service's times for weekdays, Saturdays and Sundays
 - A warning button appears in the header when LTA has train or bus notices, and turns red during a train disruption
 - Favorites and the light/dark theme stay in the browser's `localStorage`
 - Has an iPhone home screen icon
@@ -47,6 +49,7 @@ CloudFront adds the API key on the server side, so the browser never sees it and
 
 | Route | Purpose |
 |---|---|
+| `GET /firstlast?code=` | First and last bus times at a stop, for weekdays, Saturdays and Sundays |
 | `GET /alerts` | Train disruptions and train and bus notices from LTA |
 | `GET /nearby?lat=&lon=&radius=` | Stops within `radius` km (0.1 to 5, default 0.5), nearest first |
 | `GET /stop?code=` | One stop by code |

@@ -27,16 +27,16 @@
     --toggle-bg: #e5e5e5;
     --toggle-text: #333;
     --danger: #c0392b;
-    --svc: #065f46; --svc-bg: #d1fae5; --eta: #1d4ed8; --soon: #c2410c; --chip: #f3f4f6;
+    --svc: #065f46; --svc-bg: #d1fae5; --eta: #1d4ed8; --soon: #c2410c; --chip: #f3f4f6; --svc-load: #047857;
   }
   @media (prefers-color-scheme: dark) {
     :root { color-scheme: dark; --bg: #16181c; --text: #e8e8e8; --text-muted: #a0a0a0; --text-faint: #808080;
-      --border: #333; --input-border: #444; --accent: #5b8fe0; --accent-text: #ffffff; --toggle-bg: #2a2c30; --toggle-text: #ccc; --danger: #e0685a; --svc: #a7f3d0; --svc-bg: #064e3b; --eta: #93c5fd; --soon: #fdba74; --chip: #23262c; }
+      --border: #333; --input-border: #444; --accent: #5b8fe0; --accent-text: #ffffff; --toggle-bg: #2a2c30; --toggle-text: #ccc; --danger: #e0685a; --svc: #a7f3d0; --svc-bg: #064e3b; --eta: #93c5fd; --soon: #fdba74; --chip: #23262c; --svc-load: #6ee7b7; }
   }
   :root[data-theme="dark"] {
     color-scheme: dark;
     --bg: #16181c; --text: #e8e8e8; --text-muted: #a0a0a0; --text-faint: #808080;
-    --border: #333; --input-border: #444; --accent: #5b8fe0; --accent-text: #ffffff; --toggle-bg: #2a2c30; --toggle-text: #ccc; --danger: #e0685a; --svc: #a7f3d0; --svc-bg: #064e3b; --eta: #93c5fd; --soon: #fdba74; --chip: #23262c;
+    --border: #333; --input-border: #444; --accent: #5b8fe0; --accent-text: #ffffff; --toggle-bg: #2a2c30; --toggle-text: #ccc; --danger: #e0685a; --svc: #a7f3d0; --svc-bg: #064e3b; --eta: #93c5fd; --soon: #fdba74; --chip: #23262c; --svc-load: #6ee7b7;
   }
   * { box-sizing: border-box; }
   body { font-family: -apple-system, system-ui, sans-serif; margin: 0 auto; max-width: 480px; background: var(--bg); color: var(--text);
@@ -61,9 +61,18 @@
   .arrivals { margin-top: 0.4rem; font-size: 0.9rem; }
   .arrivals:empty { display: none; }
   .etas { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.4rem, 1fr)); gap: 0.3rem; }
-  .eta { display: flex; align-items: center; gap: 0.35rem; padding: 0.2rem; border-radius: 0.4rem; background: var(--chip); white-space: nowrap; }
+  .eta { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.35rem; padding: 0.2rem; border-radius: 0.4rem; background: var(--chip); white-space: nowrap; }
+  .eta .load { flex-basis: 100%; padding: 0 0.1rem; font-size: 0.7rem; line-height: 1.4; }
+  .load.sea { color: var(--svc-load); } .load.sda { color: var(--soon); } .load.lsd { color: var(--danger); font-weight: 600; }
+  .times-toggle { margin-top: 0.35rem; padding: 0.15rem 0; background: none; color: var(--accent); font-size: 0.8rem; }
+  .times { width: 100%; border-collapse: collapse; font-size: 0.75rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .times th { font-weight: 600; color: var(--text-muted); text-align: left; padding: 0.15rem 0.2rem; }
+  .times td { padding: 0.15rem 0.2rem; border-top: 1px solid var(--border); }
+  .times .today { background: var(--chip); font-weight: 600; }
+  .popup-arrivals .times { font-size: 0.66rem; }
+  .popup-arrivals:has(.times) { max-height: 13rem; }
   .eta b { min-width: 2.7rem; text-align: center; padding: 0.05rem 0.2rem; border-radius: 0.3rem; background: var(--svc-bg); color: var(--svc); }
-  .eta span { color: var(--eta); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .eta span:not(.load) { color: var(--eta); font-weight: 600; font-variant-numeric: tabular-nums; }
   .eta span small { font-weight: 400; opacity: 0.7; }
   .eta span.soon { color: var(--soon); }
   .note { margin: 0.75rem 0; color: var(--text-muted); font-size: 0.9rem; }
@@ -75,6 +84,7 @@
   .map-wrap { position: relative; }
   #search-area { position: absolute; top: 0.6rem; left: 50%; transform: translateX(-50%); z-index: 999; white-space: nowrap;
     padding: 0.5rem 0.9rem; border-radius: 2rem; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+  .map-wrap:has(.leaflet-popup) #search-area { display: none; }   /* it would cover the popup */
   .pin { background: none; border: none; }
   .pin svg { display: block; filter: drop-shadow(0 2px 2px rgba(0,0,0,.4)); transform-origin: 50% 100%; transition: transform .12s; }
   .pin.open svg { transform: scale(1.25); }
@@ -313,7 +323,7 @@
     const crossSvg = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
     const button = (action, code, label, content, extra = "") =>
       `<button class="icon-btn ${extra}" data-action="${action}" data-code="${esc(code)}" aria-label="${label}" title="${label}">${content}</button>`;
-    const arrivalsDiv = (code) => `<div class="arrivals" data-arrivals="${esc(code)}">${arrivals[code] || ""}</div>`;
+    const arrivalsDiv = (code) => `<div class="arrivals" data-arrivals="${esc(code)}">${arrivals[code] ? arrivals[code] + timesPart(code) : ""}</div>`;
 
     function favoriteRow(f) {
       const name = editingCode === f.code
@@ -369,6 +379,9 @@
     }
 
     // ---- arrivals
+    // LTA reports how full each bus is
+    const LOADS = { SEA: "Seats", SDA: "Standing", LSD: "Limited standing" };
+    const loadText = (bus) => (bus && bus.EstimatedArrival && LOADS[bus.Load] ? `<span class="load ${bus.Load.toLowerCase()}">${LOADS[bus.Load]}</span>` : "");
     function eta(iso) {
       if (!iso) return '<span>–</span>';
       const mins = Math.round((new Date(iso) - new Date()) / 60000);
@@ -379,18 +392,55 @@
         const services = (await api(`/arrival?busStopCode=${encodeURIComponent(code)}`)).Services || [];
         if (!services.length) return "No buses currently serving this stop.";
         services.sort((a, b) => a.ServiceNo.localeCompare(b.ServiceNo, undefined, { numeric: true }));
-        return `<div class="etas">${services.map((v) => `<div class="eta"><b>${esc(v.ServiceNo)}</b>${eta(v.NextBus && v.NextBus.EstimatedArrival)}</div>`).join("")}</div>`;
+        return `<div class="etas">${services.map((v) => `<div class="eta"><b>${esc(v.ServiceNo)}</b>${eta(v.NextBus && v.NextBus.EstimatedArrival)}${loadText(v.NextBus)}</div>`).join("")}</div>`;
       } catch (e) {
         return `Failed to load arrivals: ${esc(e.message)}`;
       }
     }
     async function loadArrivals(code) {
-      const show = (html) => {
+      const show = (html, done) => {
         arrivals[code] = html;
-        document.querySelectorAll("[data-arrivals]").forEach((el) => { if (el.dataset.arrivals === code) el.innerHTML = html; });
+        document.querySelectorAll("[data-arrivals]").forEach((el) => { if (el.dataset.arrivals === code) el.innerHTML = html + (done ? timesPart(code) : ""); });
       };
       show("Loading arrivals…");
-      show(await arrivalsHtml(code));
+      show(await arrivalsHtml(code), true);
+    }
+
+    // ---- first and last bus, fetched only when asked for
+    const times = {};              // stop code -> table html
+    const timesOpen = new Set();
+    const timesInner = (code) => {
+      const open = timesOpen.has(code);
+      return `<button type="button" class="times-toggle" data-times="${esc(code)}" aria-expanded="${open}">First and last bus ${open ? "▴" : "▾"}</button>${open ? `<div>${times[code] || "Loading…"}</div>` : ""}`;
+    };
+    function timesPart(code) {
+      return `<div data-times-box="${esc(code)}">${timesInner(code)}</div>`;
+    }
+    function timesTable(services) {
+      if (!services.length) return "No timings listed for this stop.";
+      // the column for today, in Singapore time; buses after midnight belong to the day before
+      const day = new Date(Date.now() + 5 * 3600000).getUTCDay();
+      const today = day === 0 ? 2 : day === 6 ? 1 : 0;
+      const cell = (tag, content, i) => `<${tag}${i === today ? ' class="today"' : ""}>${content}</${tag}>`;
+      const span = (first, last) => (/\d/.test(first + last) ? `${esc(first)}–${esc(last)}` : "–");
+      services.sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true }));
+      return `<table class="times"><tr><th>Bus</th>${["Mon–Fri", "Sat", "Sun"].map((d, i) => cell("th", d, i)).join("")}</tr>${services.map((s) =>
+        `<tr><td><b>${esc(s[0])}</b></td>${[0, 1, 2].map((i) => cell("td", span(s[1 + 2 * i], s[2 + 2 * i]), i)).join("")}</tr>`).join("")}</table>`;
+    }
+    const paintTimes = (code) => document.querySelectorAll("[data-times-box]").forEach((el) => { if (el.dataset.timesBox === code) el.innerHTML = timesInner(code); });
+    async function toggleTimes(code) {
+      if (timesOpen.delete(code)) return paintTimes(code);
+      timesOpen.add(code);
+      paintTimes(code);
+      if (times[code]) return;
+      try {
+        times[code] = timesTable((await api(`/firstlast?code=${encodeURIComponent(code)}`)).services);
+        paintTimes(code);
+      } catch (e) {
+        times[code] = `Could not load timings: ${esc(e.message)}`;
+        paintTimes(code);
+        delete times[code];          // try again next time
+      }
     }
 
     // ---- location and nearby
@@ -472,12 +522,19 @@
         render();
       });
       const marker = L.marker([stop.Latitude, stop.Longitude], { icon: pinIcon(fav), title: stop.Description, zIndexOffset: fav ? 500 : 0 }).addTo(map);
+      box.addEventListener("click", async (e) => {
+        const toggle = e.target.closest("[data-times]");
+        if (!toggle) return;
+        e.stopPropagation();       // the button is redrawn, which the map would take for a tap on itself
+        await toggleTimes(toggle.dataset.times);
+        marker.getPopup().update();
+      });
       marker.bindPopup(box);
       marker.on("popupopen", async () => {
         marker.getElement().classList.add("open");
         const target = box.querySelector(".popup-arrivals");
         target.textContent = "Loading arrivals…";
-        target.innerHTML = await arrivalsHtml(code);
+        target.innerHTML = (await arrivalsHtml(code)) + timesPart(code);
         marker.getPopup().update();
       });
       marker.on("popupclose", () => marker.getElement() && marker.getElement().classList.remove("open"));
@@ -704,6 +761,8 @@
 
     // ---- clicks
     document.addEventListener("click", (e) => {
+      const toggle = e.target.closest("[data-times]");
+      if (toggle) return toggleTimes(toggle.dataset.times);
       const el = e.target.closest("[data-action]");
       if (!el) return;
       const { action, code } = el.dataset;

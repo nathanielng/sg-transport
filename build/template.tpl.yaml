@@ -192,6 +192,14 @@ Resources:
                 type: aws_proxy
                 httpMethod: POST
                 uri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ApiFunction.Arn}/invocations"
+          /firstlast:
+            get:
+              security: [{ api_key: [] }]
+              responses: {}
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ApiFunction.Arn}/invocations"
           /stop:
             get:
               security: [{ api_key: [] }]
