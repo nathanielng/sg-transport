@@ -7,30 +7,49 @@
 <meta name="description" content="A small, self-hosted web app for finding Singapore bus stops and checking live arrivals, built on AWS serverless.">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23047857'/%3E%3Crect x='9' y='7' width='14' height='16' rx='3' fill='%23fff'/%3E%3Crect x='11' y='10' width='10' height='6' rx='1' fill='%23047857'/%3E%3Ccircle cx='12.5' cy='20' r='1.4' fill='%23047857'/%3E%3Ccircle cx='19.5' cy='20' r='1.4' fill='%23047857'/%3E%3C/svg%3E">
 <style>
-  :root { --bg: #f7faf8; --card: #fff; --text: #10231c; --muted: #52665e; --line: #dbe7e1; --green: #047857; --green-soft: #d1fae5; --amber: #f59e0b; --road: #cbd5d0; }
+  :root { --bg: #f7faf8; --card: #fff; --text: #10231c; --muted: #52665e; --line: #dbe7e1; --green: #047857; --green-soft: #d1fae5; --amber: #f59e0b; --road: #cbd5d0; --tint: #eef5f1; --skyline: #e3eee8; --glow: #fdf0d5; }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #0f1614; --card: #17211e; --text: #e7f1ed; --muted: #9db3aa; --line: #26332f; --green: #34d399; --green-soft: #0b3b2e; --road: #2b3a35; }
+    :root { --bg: #0f1614; --card: #17211e; --text: #e7f1ed; --muted: #9db3aa; --line: #26332f; --green: #34d399; --green-soft: #0b3b2e; --road: #2b3a35; --tint: #121b18; --skyline: #18241f; --glow: #2a2413; }
   }
   * { box-sizing: border-box; margin: 0; }
   body { font-family: -apple-system, system-ui, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); line-height: 1.55; }
   a { color: var(--green); }
   .wrap { max-width: 1040px; margin: 0 auto; padding: 0 1.25rem; }
-  header { padding: 1.25rem 0; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  header { position: sticky; top: 0; z-index: 10; padding: 0.7rem 0; background: color-mix(in srgb, var(--bg) 85%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+  nav { display: flex; align-items: center; gap: 1.4rem; font-size: 0.92rem; }
+  nav a { text-decoration: none; color: var(--muted); }
+  nav a:hover { color: var(--green); }
+  nav .pill { padding: 0.35rem 0.9rem; border: 1px solid var(--line); border-radius: 2rem; background: var(--card); color: var(--text); font-weight: 600; }
+  section[id], .band[id] { scroll-margin-top: 4rem; }
   header .wrap { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
-  .brand { display: flex; align-items: center; gap: 0.5rem; font-weight: 700; }
-  .hero { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 2.5rem; align-items: center; padding: 2rem 0 1rem; }
-  h1 { font-size: clamp(2rem, 5vw, 3.2rem); line-height: 1.1; letter-spacing: -0.02em; }
+  .brand { display: flex; align-items: center; gap: 0.5rem; font-weight: 700; color: var(--text); text-decoration: none; }
+  .hero-band { background: radial-gradient(60% 70% at 78% 40%, var(--green-soft), transparent 70%), radial-gradient(45% 55% at 5% 0%, var(--glow), transparent 70%); }
+  .hero { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 2.5rem; align-items: center; padding-top: 3rem; padding-bottom: 1.5rem; }
+  .eyebrow { display: inline-block; margin-bottom: 1rem; padding: 0.25rem 0.8rem; border-radius: 2rem; background: var(--green-soft); color: var(--green); font-size: 0.82rem; font-weight: 700; letter-spacing: 0.02em; }
+  .facts { display: flex; flex-wrap: wrap; gap: 0.4rem 1.4rem; margin-top: 1rem; padding: 0; list-style: none; color: var(--muted); font-size: 0.9rem; }
+  .facts li::before { content: "✓"; margin-right: 0.4rem; color: var(--green); font-weight: 700; }
+  h1 { font-size: clamp(2.2rem, 6vw, 3.8rem); line-height: 1.05; letter-spacing: -0.03em; }
   h1 em { font-style: normal; color: var(--green); white-space: nowrap; }
   .lead { font-size: 1.1rem; color: var(--muted); margin: 1rem 0 1.5rem; max-width: 34rem; }
-  .button { display: inline-block; padding: 0.7rem 1.2rem; border-radius: 0.6rem; border: 1px solid var(--line); text-decoration: none; font-weight: 600; color: var(--text); background: var(--card); margin: 0 0.5rem 0.5rem 0; }
+  .button { transition: transform .15s, box-shadow .15s; display: inline-block; padding: 0.7rem 1.2rem; border-radius: 0.6rem; border: 1px solid var(--line); text-decoration: none; font-weight: 600; color: var(--text); background: var(--card); margin: 0 0.5rem 0.5rem 0; }
+  .button:hover { transform: translateY(-2px); box-shadow: 0 8px 18px rgba(0,0,0,.12); }
   .button.primary { background: #047857; border-color: #047857; color: #fff; }
   .phone { justify-self: center; width: min(300px, 100%); padding: 10px; border-radius: 2.2rem; background: #111827; box-shadow: 0 20px 50px rgba(0,0,0,.25); }
-  .phone img { display: block; width: 100%; height: auto; border-radius: 1.7rem; }
+  .phone img { animation: appear .35s ease; display: block; width: 100%; height: auto; border-radius: 1.7rem; }
   .tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem; margin-top: 0.9rem; }
   .tabs button { font: inherit; font-size: 0.85rem; padding: 0.35rem 0.75rem; border-radius: 2rem; border: 1px solid var(--line); background: var(--card); color: var(--muted); cursor: pointer; }
   .tabs button[aria-pressed="true"] { background: var(--green-soft); color: var(--green); border-color: transparent; font-weight: 600; }
-  .road3d { display: block; width: 100%; height: 150px; }
-  .road { display: block; width: 100%; height: 114px; }
+  @keyframes appear { from { opacity: .35; } to { opacity: 1; } }
+  /* The street runs the full width of the window, with a skyline behind and soft edges. */
+  .street { position: relative; padding-top: 1.5rem; border-bottom: 1px solid var(--line); overflow: hidden; }
+  .street::before { content: ""; position: absolute; left: 0; right: 0; bottom: 34px; height: 100px; background: var(--skyline);
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='120'%3E%3Cpath d='M0 120V74h34V52h40v68h14V92a16 16 0 0 1 32 0v28h8V30h46v90h12V66h30V44h22v76h16V96a14 14 0 0 1 28 0v24h10V58h52v62h12V84h30v36h8V100a12 12 0 0 1 24 0v20z'/%3E%3C/svg%3E") repeat-x bottom left;
+            mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='120'%3E%3Cpath d='M0 120V74h34V52h40v68h14V92a16 16 0 0 1 32 0v28h8V30h46v90h12V66h30V44h22v76h16V96a14 14 0 0 1 28 0v24h10V58h52v62h12V84h30v36h8V100a12 12 0 0 1 24 0v20z'/%3E%3C/svg%3E") repeat-x bottom left; }
+  .road3d, .road { position: relative; display: block; width: 100%; -webkit-mask: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent); mask: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent); }
+  .road3d { height: 150px; }
+  .road { height: 114px; }
   /* Six buses, 290 units apart, share one 1740-unit loop. They drive right to left, showing the door side. */
   .road .bus { animation: drive 24s linear infinite; animation-delay: calc(var(--i) * -4s); }
   .road .route { font: 700 6.5px ui-monospace, Menlo, monospace; fill: #fbbf24; text-anchor: middle; }
@@ -39,20 +58,31 @@
   .red { --body: #b8323a; --trim: #26272b; }
   .yellow { --body: #eab53a; --trim: #8a5a12; }
   .green { --body: #3f9b52; --trim: #1f5c33; }
-  h2 { font-size: 1.6rem; margin: 2.5rem 0 1rem; }
-  .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1rem; list-style: none; padding: 0; }
+  h2 { font-size: clamp(1.6rem, 3vw, 2rem); letter-spacing: -0.02em; margin: 3.5rem 0 1.25rem; }
+  .sub { margin: -0.75rem 0 1.5rem; color: var(--muted); }
+  .band { margin-top: 3.5rem; padding-bottom: 3.5rem; background: var(--tint); border-block: 1px solid var(--line); }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; list-style: none; padding: 0; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 0.9rem; padding: 1.1rem; }
-  .card svg { color: var(--green); margin-bottom: 0.5rem; }
+  .grid .card { transition: transform .15s, border-color .15s; }
+  .grid .card:hover { transform: translateY(-3px); border-color: var(--green); }
+  .card .icon { box-sizing: content-box; padding: 0.55rem; margin-bottom: 0.8rem; border-radius: 0.7rem; background: var(--green-soft); color: var(--green); }
   .card h3 { font-size: 1.05rem; margin-bottom: 0.25rem; }
   .card p { color: var(--muted); font-size: 0.95rem; }
   .options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; list-style: none; padding: 0; }
   .options li { display: flex; flex-direction: column; gap: 0.6rem; min-width: 0; }
-  .options pre { flex: 1; overflow-x: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.7rem; font-size: 0.8rem; }
+  .options pre { flex: 1; overflow-x: auto; background: #0f1a17; color: #d7efe5; border: 1px solid var(--line); border-radius: 0.6rem; padding: 0.8rem 0.9rem; font-size: 0.8rem; }
+  .step { display: inline-grid; place-items: center; width: 1.7rem; height: 1.7rem; margin-right: 0.55rem; border-radius: 50%; background: #047857; color: #fff; font-size: 0.9rem; }
   .diagram { display: block; background: #fff; border: 1px solid var(--line); border-radius: 0.75rem; overflow: hidden; }
   .diagram img { display: block; width: 100%; height: auto; }
-  .note { color: var(--muted); margin-top: 0.75rem; }
-  footer { margin-top: 3rem; padding: 1.5rem 0 2rem; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.85rem; }
-  @media (max-width: 760px) { .hero, .grid, .options { grid-template-columns: 1fr; } }
+  .note { color: var(--muted); margin-top: 0.75rem; font-size: 0.9rem; }
+  footer { margin-top: 3.5rem; padding: 1.5rem 0 2rem; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.85rem; }
+  @media (max-width: 960px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 760px) {
+    .hero, .grid, .options { grid-template-columns: minmax(0, 1fr); }
+    .section-link { display: none; }
+    .diagram { overflow-x: auto; }           /* swipe across it rather than shrink the text away */
+    .diagram img { width: 760px; max-width: none; }
+  }
 </style>
 </head>
 <body>
@@ -62,18 +92,26 @@
 
 <header>
   <div class="wrap">
-    <span class="brand"><svg width="32" height="32" aria-hidden="true"><use href="#logo"/></svg> Bus Stop Finder</span>
-    <a href="https://github.com/nathanielng/sg-transport">GitHub</a>
+    <a class="brand" href="#top"><svg width="32" height="32" aria-hidden="true"><use href="#logo"/></svg> Bus Stop Finder</a>
+    <nav aria-label="Page sections">
+      <a class="section-link" href="#features">Features</a>
+      <a class="section-link" href="#run">Run it</a>
+      <a class="section-link" href="#built">Architecture</a>
+      <a class="pill" href="https://github.com/nathanielng/sg-transport">GitHub</a>
+    </nav>
   </div>
 </header>
 
-<main class="wrap">
-  <section class="hero">
+<main id="top">
+<div class="hero-band">
+  <section class="hero wrap">
     <div>
+      <p class="eyebrow">Live bus arrivals · Singapore</p>
       <h1>Know when your bus <em>is coming</em></h1>
       <p class="lead">A small web app for Singapore bus stops. Save your regular stops, find the ones around you and see live arrivals. Run it on your computer, or host it in your own AWS account.</p>
       <a class="button primary" href="#run">Run it yourself</a>
       <a class="button" href="https://github.com/nathanielng/sg-transport">View the code</a>
+      <ul class="facts"><li>No app store</li><li>No sign-in</li><li>Open source (MIT)</li></ul>
     </div>
     <div>
       <div class="phone"><img id="shot" src="screenshots/favorites.png" width="750" height="1350" alt="Favorites tab with stops grouped by distance and live arrival times"></div>
@@ -86,7 +124,9 @@
       </div>
     </div>
   </section>
+</div>
 
+  <div class="street">
   <svg class="road" viewBox="0 0 1000 114" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
     <defs>
       <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6f8ba3"/><stop offset=".45" stop-color="#33485c"/><stop offset="1" stop-color="#1d2a38"/></linearGradient>
@@ -104,35 +144,41 @@
     <g class="bus yellow" style="--i:4"><use href="#single"/><text x="29" y="54.7" class="route">77</text></g>
     <g class="bus green" style="--i:5"><use href="#double"/><text x="14" y="51.7" class="route">36</text></g>
   </svg>
+  </div>
 
+<section class="wrap" id="features">
   <h2>What it does</h2>
   <ul class="grid">
     <li class="card">
-      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1-5.4-3-5.4 3 1.1-6.1-4.5-4.3 6.1-.8z"/></svg>
+      <svg class="icon" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1-5.4-3-5.4 3 1.1-6.1-4.5-4.3 6.1-.8z"/></svg>
       <h3>Favorites that sort themselves</h3>
       <p>Stops close together are grouped, and the nearest group comes first. Give them your own names.</p>
     </li>
     <li class="card">
-      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+      <svg class="icon" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
       <h3>Search the way you type</h3>
       <p>Stop names, road names, stop codes, postal codes or places. "Bukit" finds "Bt".</p>
     </li>
     <li class="card">
-      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>
+      <svg class="icon" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>
       <h3>Nearby and on the map</h3>
       <p>See what is around you, or move the map and search that area instead.</p>
     </li>
     <li class="card">
-      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+      <svg class="icon" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
       <h3>Arrivals at a glance</h3>
       <p>Each bus gets its own tile, and buses about to arrive stand out.</p>
     </li>
   </ul>
+</section>
 
-  <h2 id="run">Three ways to run it</h2>
+<div class="band" id="run">
+<section class="wrap">
+  <h2>Three ways to run it</h2>
+  <p class="sub">Start on your own computer, then host it when you want it on your phone.</p>
   <ol class="options">
     <li class="card">
-      <h3>1. On your computer</h3>
+      <h3><span class="step">1</span>On your computer</h3>
       <p>Python 3 and a free LTA DataMall key. No AWS account.</p>
       <pre><code>cp .env.example .env
 # add your LTA_API_KEY
@@ -140,7 +186,7 @@ python3 local_server.py</code></pre>
       <a href="https://github.com/nathanielng/sg-transport#option-1-run-it-on-your-computer">Local setup</a>
     </li>
     <li class="card">
-      <h3>2. CloudFormation</h3>
+      <h3><span class="step">2</span>CloudFormation</h3>
       <p>One template creates everything in your AWS account, so you can use it on your phone.</p>
       <pre><code>aws cloudformation deploy
   --template-file
@@ -148,16 +194,21 @@ python3 local_server.py</code></pre>
       <a href="https://github.com/nathanielng/sg-transport#option-2-deploy-with-cloudformation">Full command</a>
     </li>
     <li class="card">
-      <h3>3. GitHub push</h3>
+      <h3><span class="step">3</span>GitHub push</h3>
       <p>CodePipeline deploys your fork to your AWS account on every push, once you connect it to GitHub.</p>
       <pre><code>git push origin main</code></pre>
       <a href="https://github.com/nathanielng/sg-transport#option-3-deploy-on-every-github-push">Pipeline setup</a>
     </li>
   </ol>
+</section>
+</div>
 
+<section class="wrap" id="built">
   <h2>How it is built on AWS</h2>
-  <a class="diagram" href="architecture.svg"><img src="architecture.svg" width="1060" height="580" loading="lazy" alt="Architecture: a browser reaches Amazon CloudFront, which serves the page from Amazon S3 and forwards API calls through API Gateway to AWS Lambda, which calls LTA DataMall and OneMap. An optional pipeline deploys from GitHub."></a>
-  <p class="note">Your API keys stay on the server, and your favorites stay in your browser. Select the diagram to see it full size.</p>
+  <p class="sub">Your API keys stay on the server, and your favorites stay in your browser.</p>
+  <a class="diagram" href="architecture.svg"><img src="architecture.svg" width="992" height="596" loading="lazy" alt="Architecture: a browser reaches Amazon CloudFront, which serves the page from Amazon S3 and forwards API calls through API Gateway to AWS Lambda, which calls LTA DataMall and OneMap. An optional pipeline deploys from GitHub."></a>
+  <p class="note">Select the diagram to see it full size.</p>
+</section>
 </main>
 
 <footer>
