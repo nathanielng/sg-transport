@@ -33,7 +33,7 @@ Find Singapore bus stops and check live bus arrivals, using the LTA DataMall API
 |---|---|---|
 | [1. On your computer](#option-1-run-it-on-your-computer) | Python 3 and an LTA DataMall key | Trying it out and development |
 | [2. CloudFormation](#option-2-deploy-with-cloudformation) | An AWS account and the AWS CLI | Hosting it, to use on your phone |
-| [3. GitHub push](#option-3-deploy-on-every-github-push) | Option 2's needs, your own fork, and an existing CloudFront distribution and S3 bucket | Releasing changes automatically with CodePipeline |
+| [3. GitHub push](#option-3-deploy-on-every-github-push) | Option 2's needs, your own fork and a GitHub connection | Releasing changes automatically with CodePipeline |
 
 Get a free LTA DataMall key [here](https://datamall.lta.gov.sg/content/datamall/en/request-for-api.html).
 
@@ -127,14 +127,15 @@ First-time setup:
 
 1. Store the LTA key as a SecureString in Parameter Store, named `/bus-stop-finder/lta-api-key`.
 2. In the AWS console, under Developer Tools > Settings > Connections, create a GitHub connection with access to this repository. Wait until its status is **Available**.
-3. Deploy the pipeline, naming the connection and your existing distribution and bucket:
+3. Deploy the pipeline, naming the connection:
    ```bash
    aws cloudformation deploy --stack-name bus-stop-finder-pipeline --template-file pipeline.yaml \
      --capabilities CAPABILITY_IAM \
-     --parameter-overrides GitHubConnectionArn=<connection-arn> \
-       ExistingDistributionId=<distribution-id> ExistingBucketName=<bucket>
+     --parameter-overrides GitHubConnectionArn=<connection-arn> GitHubRepo=<owner>/sg-transport
    ```
-   The pipeline's CloudFormation role has no CloudFront permissions. If you leave `ExistingDistributionId` empty, add them first. If you fork the repository, also set `GitHubRepo`.
+   The app stack creates a CloudFront distribution and S3 bucket. To reuse your own, add `ExistingDistributionId=<distribution-id>`, `ExistingBucketName=<bucket>` or both, as in option 2.
+
+   Without `ExistingDistributionId`, the pipeline's CloudFormation role is allowed to manage CloudFront distributions in your account. With it, the role gets no such permission.
 
 To release, push to `main`. Watch the run with `aws codepipeline get-pipeline-state --name bus-stop-finder-pipeline`.
 

@@ -53,6 +53,7 @@ Parameters:
 
 Conditions:
   HasDistribution: !Not [!Equals [!Ref ExistingDistributionId, ""]]
+  CreatesDistribution: !Equals [!Ref ExistingDistributionId, ""]
 
 Resources:
   ArtifactBucket:
@@ -133,6 +134,40 @@ Resources:
               - Effect: Allow
                 Action: ["ssm:GetParameter", "ssm:PutParameter", "ssm:DeleteParameter"]
                 Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/bus-stop-finder/${AppStackName}/*"
+              # Only when no distribution is supplied: the app stack then creates its own.
+              - !If
+                - CreatesDistribution
+                - Effect: Allow
+                  Action:
+                    - "cloudfront:CreateDistribution"
+                    - "cloudfront:GetDistribution"
+                    - "cloudfront:GetDistributionConfig"
+                    - "cloudfront:UpdateDistribution"
+                    - "cloudfront:DeleteDistribution"
+                    - "cloudfront:TagResource"
+                    - "cloudfront:UntagResource"
+                    - "cloudfront:ListTagsForResource"
+                    - "cloudfront:CreateOriginAccessControl"
+                    - "cloudfront:GetOriginAccessControl"
+                    - "cloudfront:GetOriginAccessControlConfig"
+                    - "cloudfront:UpdateOriginAccessControl"
+                    - "cloudfront:DeleteOriginAccessControl"
+                  Resource:
+                    - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/*"
+                    - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:origin-access-control/*"
+                - !Ref AWS::NoValue
+              - !If
+                - CreatesDistribution
+                - Effect: Allow
+                  Action:
+                    - "cloudfront:CreateFunction"
+                    - "cloudfront:DescribeFunction"
+                    - "cloudfront:GetFunction"
+                    - "cloudfront:UpdateFunction"
+                    - "cloudfront:PublishFunction"
+                    - "cloudfront:DeleteFunction"
+                  Resource: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/${AppStackName}-*"
+                - !Ref AWS::NoValue
 
   BuildRole:
     Type: AWS::IAM::Role
@@ -160,6 +195,7 @@ Resources:
                   - "cloudformation:DeleteChangeSet"
                   - "cloudformation:DescribeStacks"
                   - "cloudformation:DescribeStackEvents"
+                  - "cloudformation:DescribeStackResources"
                   - "cloudformation:GetTemplateSummary"
                 Resource: !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${AppStackName}/*"
               - Effect: Allow
@@ -173,7 +209,9 @@ Resources:
                 - Effect: Allow
                   Action: "cloudfront:CreateInvalidation"
                   Resource: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${ExistingDistributionId}"
-                - !Ref AWS::NoValue
+                - Effect: Allow
+                  Action: "cloudfront:CreateInvalidation"
+                  Resource: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/*"
 
   DeployProject:
     Type: AWS::CodeBuild::Project
@@ -206,7 +244,10 @@ Resources:
                     --s3-bucket "$TEMPLATE_BUCKET" --s3-prefix cfn-templates \
                     --capabilities CAPABILITY_IAM --role-arn "$CFN_ROLE" --no-fail-on-empty-changeset \
                     --parameter-overrides LtaApiKey="$LTA" ExistingDistributionId="$DIST" ExistingBucketName="$BUCKET" DeployPage="$DEPLOY_PAGE" RotationNonce="$NONCE" OneMapParameterPrefix="$ONEMAP_PREFIX"
-                  if [ -n "$DIST" ]; then aws cloudfront create-invalidation --distribution-id "$DIST" --paths "/bus/index.html" > /dev/null; fi
+                  # Clear the cached page, on the supplied distribution or the one the app stack created
+                  ID="$DIST"
+                  if [ -z "$ID" ]; then ID=$(aws cloudformation describe-stack-resources --stack-name "$STACK" --query "StackResources[?LogicalResourceId=='Distribution'].PhysicalResourceId" --output text); fi
+                  aws cloudfront create-invalidation --distribution-id "$ID" --paths "/bus/index.html" > /dev/null
                   echo "Deployed $STACK"
       Environment:
         Type: LINUX_CONTAINER
