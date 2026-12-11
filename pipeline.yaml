@@ -1,13 +1,21 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
-  CI/CD for the bus-stop-finder app: CodeCommit repo -> CodePipeline -> CodeBuild runs
+  CI/CD for the bus-stop-finder app: GitHub repo -> CodePipeline -> CodeBuild runs
   `aws cloudformation deploy` on the app stack with pinned parameters. The LTA key is
   read from a Parameter Store SecureString at deploy time and never stored in the repo.
 
 Parameters:
-  RepoName:
+  GitHubConnectionArn:
     Type: String
-    Default: bus-stop-finder
+    AllowedPattern: "^arn:.+:connection/.+$"
+    Description: ARN of an AWS CodeConnections connection to GitHub, already authorized (status Available).
+  GitHubRepo:
+    Type: String
+    Default: nathanielng/sg-transport
+    Description: GitHub repository as owner/name. Pushes to GitHubBranch deploy.
+  GitHubBranch:
+    Type: String
+    Default: main
   AppStackName:
     Type: String
     Default: bus-stop-finder-v2
@@ -41,14 +49,6 @@ Conditions:
   HasDistribution: !Not [!Equals [!Ref ExistingDistributionId, ""]]
 
 Resources:
-  Repo:
-    Type: AWS::CodeCommit::Repository
-    DeletionPolicy: Retain
-    UpdateReplacePolicy: Retain
-    Properties:
-      RepositoryName: !Ref RepoName
-      RepositoryDescription: Bus Stop Finder template, page and build sources
-
   ArtifactBucket:
     Type: AWS::S3::Bucket
     Properties:
@@ -234,8 +234,8 @@ Resources:
                 Action: ["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject", "s3:GetBucketLocation"]
                 Resource: [!GetAtt ArtifactBucket.Arn, !Sub "${ArtifactBucket.Arn}/*"]
               - Effect: Allow
-                Action: ["codecommit:GetBranch", "codecommit:GetCommit", "codecommit:UploadArchive", "codecommit:GetUploadArchiveStatus", "codecommit:CancelUploadArchive"]
-                Resource: !GetAtt Repo.Arn
+                Action: ["codeconnections:UseConnection", "codestar-connections:UseConnection"]
+                Resource: !Ref GitHubConnectionArn
               - Effect: Allow
                 Action: ["codebuild:StartBuild", "codebuild:BatchGetBuilds"]
                 Resource: !GetAtt DeployProject.Arn
@@ -252,12 +252,13 @@ Resources:
       Stages:
         - Name: Source
           Actions:
-            - Name: CodeCommit
-              ActionTypeId: { Category: Source, Owner: AWS, Provider: CodeCommit, Version: "1" }
+            - Name: GitHub
+              ActionTypeId: { Category: Source, Owner: AWS, Provider: CodeStarSourceConnection, Version: "1" }
               Configuration:
-                RepositoryName: !GetAtt Repo.Name
-                BranchName: main
-                PollForSourceChanges: "false"
+                ConnectionArn: !Ref GitHubConnectionArn
+                FullRepositoryId: !Ref GitHubRepo
+                BranchName: !Ref GitHubBranch
+                DetectChanges: "true"
               OutputArtifacts: [{ Name: Source }]
         - Name: Deploy
           Actions:
@@ -267,42 +268,7 @@ Resources:
                 ProjectName: !Ref DeployProject
               InputArtifacts: [{ Name: Source }]
 
-  TriggerRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: "2012-10-17"
-        Statement:
-          - { Effect: Allow, Principal: { Service: events.amazonaws.com }, Action: "sts:AssumeRole" }
-      Policies:
-        - PolicyName: start
-          PolicyDocument:
-            Version: "2012-10-17"
-            Statement:
-              - Effect: Allow
-                Action: "codepipeline:StartPipelineExecution"
-                Resource: !Sub "arn:${AWS::Partition}:codepipeline:${AWS::Region}:${AWS::AccountId}:${Pipeline}"
-
-  TriggerRule:
-    Type: AWS::Events::Rule
-    Properties:
-      Description: Start the pipeline when main changes
-      EventPattern:
-        source: [aws.codecommit]
-        detail-type: [CodeCommit Repository State Change]
-        resources: [!GetAtt Repo.Arn]
-        detail:
-          event: [referenceCreated, referenceUpdated]
-          referenceType: [branch]
-          referenceName: [main]
-      Targets:
-        - Id: pipeline
-          Arn: !Sub "arn:${AWS::Partition}:codepipeline:${AWS::Region}:${AWS::AccountId}:${Pipeline}"
-          RoleArn: !GetAtt TriggerRole.Arn
-
 Outputs:
-  RepoCloneUrlHttp:
-    Value: !GetAtt Repo.CloneUrlHttp
   PipelineName:
     Value: !Ref Pipeline
   CfnServiceRoleArn:

@@ -5,7 +5,7 @@ Find Singapore bus stops and check live bus arrivals, using the LTA DataMall API
 - **Web app** (AWS): a mobile-friendly page and a serverless API. See [Web app](#web-app-aws).
 - **`bus_stop_finder.py`**: a command-line tool that runs locally. See [CLI Tool](#cli-tool).
 
-**This GitHub repository is the source of truth.** Make changes here. CodeCommit only receives copies, to trigger deployments.
+**This GitHub repository is the source of truth.** A push to `main` deploys the web app.
 
 ## Web app (AWS)
 
@@ -82,36 +82,26 @@ The stack owns `bus/index.html` and the icon in the bucket, so deleting the stac
 
 ### Pipeline
 
-`pipeline.yaml` creates a CodeCommit repository, CodePipeline, CodeBuild project, artifact bucket and IAM roles. A push to `main` in CodeCommit builds the template and deploys the app stack.
+`pipeline.yaml` creates a CodePipeline, CodeBuild project, artifact bucket and IAM roles. A push to `main` on GitHub builds the template and deploys the app stack.
 
 First-time setup:
 
 1. Store the LTA key as a SecureString in Parameter Store, named `/bus-stop-finder/lta-api-key`.
-2. Deploy the pipeline, naming your existing distribution and bucket:
+2. In the AWS console, under Developer Tools > Settings > Connections, create a GitHub connection with access to this repository. Wait until its status is **Available**.
+3. Deploy the pipeline, naming the connection and your existing distribution and bucket:
    ```bash
    aws cloudformation deploy --stack-name bus-stop-finder-pipeline --template-file pipeline.yaml \
      --capabilities CAPABILITY_IAM \
-     --parameter-overrides ExistingDistributionId=<distribution-id> ExistingBucketName=<bucket>
+     --parameter-overrides GitHubConnectionArn=<connection-arn> \
+       ExistingDistributionId=<distribution-id> ExistingBucketName=<bucket>
    ```
-   The pipeline's CloudFormation role has no CloudFront permissions. If you leave `ExistingDistributionId` empty, add them first.
-3. Add the CodeCommit remote:
-   ```bash
-   git remote add codecommit https://git-codecommit.<region>.amazonaws.com/v1/repos/bus-stop-finder
-   git config credential.https://git-codecommit.<region>.amazonaws.com.helper ''
-   git config --add credential.https://git-codecommit.<region>.amazonaws.com.helper '!aws codecommit credential-helper $@'
-   git config credential.https://git-codecommit.<region>.amazonaws.com.UseHttpPath true
-   ```
+   The pipeline's CloudFormation role has no CloudFront permissions. If you leave `ExistingDistributionId` empty, add them first. If you fork the repository, also set `GitHubRepo`.
 
-To release, push to GitHub first, then deploy:
+To release, push to `main`. Watch the run with `aws codepipeline get-pipeline-state --name bus-stop-finder-pipeline`.
 
-```bash
-git push origin main
-git push codecommit main
-```
+Parameter values are stored in the pipeline stack, so redeploying `pipeline.yaml` without overrides keeps them. A change to `pipeline.yaml` itself is **not** applied by the pipeline: redeploy that stack by hand.
 
-If CodeCommit holds commits that GitHub does not, the second push is rejected. Check them before overwriting with `git push --force codecommit main`.
-
-Parameter values are stored in the pipeline stack, so redeploying `pipeline.yaml` without overrides keeps them.
+Anyone who can push to `main` can deploy to your AWS account, so protect the GitHub account with two-factor authentication.
 
 ### API key
 
