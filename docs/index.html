@@ -51,6 +51,20 @@
   .screen { overflow: hidden; border-radius: 2.55rem; background: #fff; }
   .screen svg { display: block; width: 100%; height: auto; }
   .screen img { animation: appear .35s ease; display: block; width: 100%; height: auto; }
+  .howto { display: grid; grid-template-columns: 0.9fr 1.1fr; gap: 2.5rem; align-items: center; }
+  .view { position: relative; }
+  .tap { position: absolute; width: 13%; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; background: rgba(4,120,87,.28); border: 2px solid #047857; animation: ping 1s ease-out infinite; pointer-events: none; }
+  .tap[hidden], .hint[hidden], .controls[hidden] { display: none; }
+  @keyframes ping { 0% { box-shadow: 0 0 0 0 rgba(4,120,87,.5); } 100% { box-shadow: 0 0 0 14px rgba(4,120,87,0); } }
+  @media (prefers-reduced-motion: reduce) { .tap { animation: none; } }
+  .hint { position: absolute; left: 6%; right: 6%; bottom: 14%; display: flex; flex-direction: column; gap: 0.2rem; padding: 0.8rem 1rem; border-radius: 0.9rem; background: rgba(17,24,39,.94); color: #fff; font-size: 0.85rem; }
+  .steps { display: grid; gap: 0.5rem; padding: 0; list-style: none; counter-reset: step; }
+  .steps button { display: grid; grid-template-columns: 2rem 1fr; column-gap: 0.7rem; width: 100%; padding: 0.75rem 0.9rem; border: 1px solid var(--line); border-radius: 0.8rem; background: var(--card); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+  .steps button::before { counter-increment: step; content: counter(step); grid-row: span 2; align-self: center; display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; background: var(--green-soft); color: var(--green); font-weight: 700; }
+  .steps span { color: var(--muted); font-size: 0.92rem; }
+  .steps button[aria-current="step"] { border-color: var(--green); box-shadow: 0 0 0 1px var(--green); }
+  .controls { display: flex; gap: 0.5rem; margin-top: 0.9rem; }
+  .controls button { padding: 0.45rem 1rem; border: 1px solid var(--line); border-radius: 2rem; background: var(--card); color: var(--text); font: inherit; font-size: 0.9rem; cursor: pointer; }
   .tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem; margin-top: 0.9rem; }
   .tabs button { font: inherit; font-size: 0.85rem; padding: 0.35rem 0.75rem; border-radius: 2rem; border: 1px solid var(--line); background: var(--card); color: var(--muted); cursor: pointer; }
   .tabs button[aria-pressed="true"] { background: var(--green-soft); color: var(--green); border-color: transparent; font-weight: 600; }
@@ -99,7 +113,7 @@
   footer { margin-top: 3.5rem; padding: 1.5rem 0 2rem; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.85rem; }
   @media (max-width: 960px) { .grid { grid-template-columns: repeat(2, 1fr); } }
   @media (max-width: 760px) {
-    .hero, .grid, .options { grid-template-columns: minmax(0, 1fr); }
+    .hero, .grid, .options, .howto { grid-template-columns: minmax(0, 1fr); }
     .section-link { display: none; }
     .diagram { overflow-x: auto; }           /* swipe across it rather than shrink the text away */
     .diagram img { width: 760px; max-width: none; }
@@ -116,6 +130,7 @@
     <a class="brand" href="#top"><svg width="32" height="32" aria-hidden="true"><use href="#logo"/></svg> Bus Stop Finder</a>
     <nav aria-label="Page sections">
       <a class="section-link" href="#features">Features</a>
+      <a class="section-link" href="#how">How to use</a>
       <a class="section-link" href="#run">Deployment</a>
       <a class="section-link" href="#built">Architecture</a>
       <a class="pill" href="https://github.com/nathanielng/sg-transport">GitHub</a>
@@ -204,6 +219,27 @@
   </ul>
 </section>
 
+<section class="wrap" id="how">
+  <h2>How to use</h2>
+  <div class="howto">
+    <div class="howto-phone"></div>
+    <div>
+    <ol class="steps">
+      <li><button type="button"><b>Search</b><span>Type a stop name, road, stop code or postal code.</span></button></li>
+      <li><button type="button"><b>Save a stop</b><span>Tap ☆ to add it to Favorites.</span></button></li>
+      <li><button type="button"><b>Check arrivals</b><span>Tap ⟳ next to a stop.</span></button></li>
+      <li><button type="button"><b>Nearby and Map</b><span>Use the tabs at the bottom to find stops around you.</span></button></li>
+      <li><button type="button"><b>Add to Home Screen</b><span>On iPhone, open the app in Safari, tap Share, then Add to Home Screen.</span></button></li>
+    </ol>
+    <div class="controls" hidden>
+      <button type="button" data-do="back">Previous</button>
+      <button type="button" data-do="play">Pause</button>
+      <button type="button" data-do="next">Next</button>
+    </div>
+    </div>
+  </div>
+</section>
+
 <div class="band" id="run">
 <section class="wrap">
   <h2>Deployment Options</h2>
@@ -278,6 +314,7 @@ python3 local_server.py</code></pre>
   systemDark.addEventListener("change", paintToggle);
   paintToggle();
 </script>
+<script src="explainer.js"></script>
 <script src="schedule.js"></script>
 <script src="buses.js"></script>
 </body>
