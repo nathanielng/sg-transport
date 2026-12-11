@@ -27,8 +27,8 @@
   };
   // Made-up service numbers for the demo stop
   const FLEET = [
-    ["coral", 2, "D7"], ["yellow", 1, "D15"], ["green", 2, "D42"], ["coral", 1, "D3"],
-    ["yellow", 2, "D88"], ["green", 1, "D21"], ["coral", 2, "D54"], ["yellow", 1, "D9"],
+    ["coral", 2, "07"], ["yellow", 1, "015"], ["green", 2, "042"], ["coral", 1, "03"],
+    ["yellow", 2, "088"], ["green", 1, "021"], ["coral", 2, "054"], ["yellow", 1, "08"],
   ];
   const STOP_CODE = "00000";
 
@@ -344,11 +344,11 @@
       .sort((x, y) => x.eta - y.eta)
       .slice(0, rows.length)
       .forEach((bus, i) => {
-        const when = bus.atStop ? "Arr" : `${Math.ceil(bus.eta)} s`;
+        const when = bus.atStop ? "Arr" : `${Math.ceil(bus.eta)} min`;   // one second here stands for a minute
         const [route, time] = rows[i].children;
         if (route.textContent !== bus.route) route.textContent = bus.route;
         if (time.textContent !== when) time.textContent = when;
-        rows[i].classList.toggle("soon", bus.atStop || bus.eta <= 5);
+        rows[i].classList.toggle("soon", bus.atStop || bus.eta <= 3);
       });
   }
 

@@ -6,7 +6,7 @@
   const SPEED = 5.5;      // metres per second
   const DWELL = 1.8;      // seconds standing at the stop
   const RAMP = 2;         // seconds to pull away, and to brake
-  const HEADWAYS = [6.8, 10.4, 6.6, 12.5, 7.6, 6.7, 9.8, 8.2];   // seconds between arrivals; at least 6.6 or buses would overlap
+  const HEADWAYS = [8.8, 12.4, 8.6, 14.5, 9.6, 8.7, 11.8, 10.2];   // seconds between arrivals; wide enough not to tailgate
 
   const PERIOD = HEADWAYS.reduce((sum, h) => sum + h, 0);
   const LOOP = SPEED * (PERIOD - DWELL - RAMP);       // metres
