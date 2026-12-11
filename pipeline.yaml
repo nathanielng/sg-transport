@@ -23,6 +23,12 @@ Parameters:
     Type: String
     Default: /bus-stop-finder/lta-api-key
     Description: Existing SecureString holding the LTA DataMall AccountKey (create it before deploying this stack).
+  OneMapParameterPrefix:
+    Type: String
+    Default: ""
+    Description: >-
+      Set to a prefix such as /bus-stop-finder/onemap to turn on place search. Create the SecureStrings
+      <prefix>-email and <prefix>-password first.
   ExistingDistributionId:
     Type: String
     Default: ""
@@ -199,7 +205,7 @@ Resources:
                   aws cloudformation deploy --stack-name "$STACK" --template-file bus-stop-finder.yaml \
                     --s3-bucket "$TEMPLATE_BUCKET" --s3-prefix cfn-templates \
                     --capabilities CAPABILITY_IAM --role-arn "$CFN_ROLE" --no-fail-on-empty-changeset \
-                    --parameter-overrides LtaApiKey="$LTA" ExistingDistributionId="$DIST" ExistingBucketName="$BUCKET" DeployPage="$DEPLOY_PAGE" RotationNonce="$NONCE"
+                    --parameter-overrides LtaApiKey="$LTA" ExistingDistributionId="$DIST" ExistingBucketName="$BUCKET" DeployPage="$DEPLOY_PAGE" RotationNonce="$NONCE" OneMapParameterPrefix="$ONEMAP_PREFIX"
                   if [ -n "$DIST" ]; then aws cloudfront create-invalidation --distribution-id "$DIST" --paths "/bus/index.html" > /dev/null; fi
                   echo "Deployed $STACK"
       Environment:
@@ -213,6 +219,7 @@ Resources:
           - { Name: BUCKET, Value: !Ref ExistingBucketName }
           - { Name: DEPLOY_PAGE, Value: !Ref DeployPage }
           - { Name: NONCE, Value: !Ref RotationNonce }
+          - { Name: ONEMAP_PREFIX, Value: !Ref OneMapParameterPrefix }
           - { Name: ALLOW_ROTATION, Value: !Ref AllowRotation }
           - { Name: LTA_PARAM, Value: !Ref LtaKeyParameterName }
           - { Name: CFN_ROLE, Value: !GetAtt CfnServiceRole.Arn }

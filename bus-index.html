@@ -66,6 +66,8 @@
   .eta span small { font-weight: 400; opacity: 0.7; }
   .eta span.soon { color: var(--soon); }
   .note { margin: 0.75rem 0; color: var(--text-muted); font-size: 0.9rem; }
+  .place { display: block; width: 100%; text-align: left; padding: 0.5rem 0.6rem; margin-top: 0.35rem; background: var(--chip); color: var(--text); }
+  .back { padding: 0.4rem 0.8rem; margin-top: 0.5rem; background: var(--toggle-bg); color: var(--toggle-text); }
   .wide { width: 100%; padding: 0.7rem; margin-top: 0.75rem; }
   [hidden] { display: none !important; }
   #map { height: calc(100vh - 13.5rem); height: calc(100dvh - 13.5rem - env(safe-area-inset-bottom)); border-radius: 0.5rem; }
@@ -109,11 +111,12 @@
 </svg> Bus Stop Finder</h1>
       <button id="theme-toggle" aria-label="Toggle theme">🌙</button>
     </div>
-    <input id="search-q" type="search" placeholder="Search road, stop name or code" aria-label="Search bus stops" autocomplete="off" />
+    <input id="search-q" type="search" placeholder="Stop, road, code, postal code or place" aria-label="Search bus stops" autocomplete="off" />
   </header>
 
   <main>
     <section id="panel-search" hidden>
+      <div id="search-places"></div>
       <div id="search-status" class="note"></div>
       <ul id="search-results"></ul>
     </section>
@@ -166,6 +169,8 @@
     let userLocation = null;
     let nearbyStops = [];
     let searchStops = [];
+    let places = [];               // OneMap matches for the current search
+    let chosen = null;             // { place, stops, textStops, status } while showing stops near a place
     const arrivals = {};           // stop code -> html, so re-rendering keeps it
     let editingCode = null;
 
@@ -316,6 +321,11 @@
         ? `<h2>★ Favorites nearby</h2>${list(mine)}${others.length ? `<h2>Other stops</h2>${list(others)}` : ""}`
         : list(others);
       $("search-results").innerHTML = searchStops.map(stopRow).join("");
+      $("search-places").innerHTML = chosen
+        ? `<button class="back" data-action="back">‹ Back to results</button><h2>Stops within 500 m of ${esc(chosen.place.Name)}</h2>`
+        : places.length
+          ? `<h2>Places</h2>${places.map((p, i) => `<button class="place" data-action="place" data-index="${i}"><span class="name">${esc(p.Name)}</span><div class="sub">${esc(p.Address)}</div></button>`).join("")}${searchStops.length ? "<h2>Bus stops</h2>" : ""}`
+          : "";
       updatePins();
     }
 
@@ -488,7 +498,7 @@
       clearTimeout(searchTimer);
       searchSeq++;
       $("search-q").value = "";
-      searchStops = [];
+      clearSearch();
       document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
       showPanel(name);
       render();
@@ -501,7 +511,8 @@
       const q = $("search-q").value.trim();
       clearTimeout(searchTimer);
       const seq = ++searchSeq;
-      if (q.length < 2) { searchStops = []; showPanel(tab); render(); if (tab === "map") showMap(); return; }
+      clearSearch();
+      if (q.length < 2) { showPanel(tab); render(); if (tab === "map") showMap(); return; }
       showPanel("search");
       searchTimer = setTimeout(async () => {
         $("search-status").textContent = "Searching…";
@@ -509,13 +520,61 @@
           const { stops } = await api(`/search?q=${encodeURIComponent(q)}`);
           if (seq !== searchSeq) return;
           searchStops = stops;
-          $("search-status").textContent = stops.length ? `${stops.length}${stops.length === 30 ? "+" : ""} stops found` : "No bus stops found.";
+          $("search-status").textContent = stops.length ? `${stops.length}${stops.length === 30 ? "+" : ""} stops found` : "No bus stops match that name.";
           render();
+          if (wantsPlaces(q)) searchTimer = setTimeout(() => findPlaces(q, seq), 600);
         } catch (e) {
           if (seq === searchSeq) $("search-status").textContent = `Search failed: ${e.message}`;
         }
       }, 400);
     });
+
+    // ---- places (postal code or address, through OneMap)
+    // Stop codes have 5 digits and postal codes 6. Waiting for a pause saves the daily request quota.
+    const wantsPlaces = (q) => (/^\d+$/.test(q) ? q.length === 6 : q.length >= 4);
+    function clearSearch() {
+      searchStops = [];
+      places = [];
+      chosen = null;
+      $("search-places").innerHTML = "";
+      $("search-status").textContent = "";
+      $("search-results").innerHTML = "";
+    }
+    async function findPlaces(q, seq) {
+      try {
+        const found = (await api(`/places?q=${encodeURIComponent(q)}`)).places;
+        if (seq !== searchSeq) return;
+        places = found;
+        if (found.length && !searchStops.length) $("search-status").textContent = "";
+        render();
+      } catch (e) {
+        if (seq === searchSeq && e.status !== 503 && !searchStops.length) $("search-status").textContent = `Place search failed: ${e.message}`;
+      }
+    }
+    async function showPlace(place) {
+      const seq = ++searchSeq;
+      chosen = { place, textStops: searchStops, status: $("search-status").textContent };
+      searchStops = [];
+      $("search-status").textContent = "Searching for nearby stops…";
+      render();
+      window.scrollTo(0, 0);
+      try {
+        const { stops } = await api(`/nearby?lat=${place.Latitude}&lon=${place.Longitude}&radius=0.5`);
+        if (seq !== searchSeq) return;
+        searchStops = stops;
+        $("search-status").textContent = stops.length ? `${stops.length} stops, nearest first` : "No bus stops within 500 m.";
+        render();
+      } catch (e) {
+        if (seq === searchSeq) $("search-status").textContent = `Search failed: ${e.message}`;
+      }
+    }
+    function backToResults() {
+      searchSeq++;
+      searchStops = chosen.textStops;
+      $("search-status").textContent = chosen.status;
+      chosen = null;
+      render();
+    }
 
     // ---- rename
     function startRename(code) {
@@ -543,6 +602,8 @@
       const el = e.target.closest("[data-action]");
       if (!el) return;
       const { action, code } = el.dataset;
+      if (action === "place") showPlace(places[el.dataset.index]);
+      if (action === "back") backToResults();
       if (action === "reload") loadArrivals(code);
       if (action === "rename" && editingCode !== code) startRename(code);
       if (action === "remove") { removeFavorite(code); render(); }

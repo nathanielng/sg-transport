@@ -10,6 +10,7 @@ Find Singapore bus stops and check live bus arrivals, using the LTA DataMall API
 ## Web app (AWS)
 
 - A search box at the top finds stops by road name, description or code, matching both short and full forms ("Bt Timah" or "Bukit Timah"). The short forms are listed in `ABBR` in `build/app.py`
+- The same box takes a postal code, address or place name, and lists the stops within 500 m of it (needs a [OneMap](https://www.onemap.gov.sg/apidocs/) login, see below)
 - **Favorites** tab: stops within 250 m of each other are grouped, nearest group first. Tap a name to rename it; removal can be undone
 - **Nearby** tab: stops within 500 m of you, with your favorites in their own section
 - **Map** tab: pins for nearby stops, plus amber star pins for all your favorites. Tap a pin for arrivals and to add or remove a favorite
@@ -39,6 +40,7 @@ CloudFront adds the API key on the server side, so the browser never sees it and
 | `GET /nearby?lat=&lon=&radius=` | Stops within `radius` km (0.1 to 5, default 0.5), nearest first |
 | `GET /stop?code=` | One stop by code |
 | `GET /arrival?busStopCode=` | Live arrivals |
+| `GET /places?q=` | Up to 3 places matching a postal code or address (OneMap) |
 | `GET /search?q=` | Up to 30 stops matching road name, description or code |
 
 The Lambda caches the full stop list in `/tmp` for 24 hours. The first call after a deploy or a long idle period can exceed the 15 s timeout and return 502; retrying works.
@@ -79,6 +81,7 @@ Open the address in the `AppUrl` output.
 | `ExistingKeyParameterName` | Creates `/bus-stop-finder/<stack>/api-key` with a random value | Reads that SecureString |
 | `DeployPage` | `true`: uploads the page | `false`: skips the upload |
 | `RotationNonce` | `1` | Change it to rotate the API key |
+| `OneMapParameterPrefix` | Place search is off | Turns it on, using the login in `<prefix>-email` and `<prefix>-password` |
 
 The stack owns `bus/index.html` and the icon in the bucket, so deleting the stack deletes them.
 
@@ -104,6 +107,14 @@ To release, push to `main`. Watch the run with `aws codepipeline get-pipeline-st
 Parameter values are stored in the pipeline stack, so redeploying `pipeline.yaml` without overrides keeps them. A change to `pipeline.yaml` itself is **not** applied by the pipeline: redeploy that stack by hand.
 
 Anyone who can push to `main` can deploy to your AWS account, so protect the GitHub account with two-factor authentication.
+
+### Place search
+
+1. Register a free [OneMap account](https://www.onemap.gov.sg/apidocs/register).
+2. In Parameter Store, create two SecureStrings: `/bus-stop-finder/onemap-email` and `/bus-stop-finder/onemap-password`.
+3. Set `OneMapParameterPrefix=/bus-stop-finder/onemap` on the pipeline stack, then release.
+
+The Lambda reads the login when it needs a new token, so the password is not in the template or the Lambda environment.
 
 ### API key
 

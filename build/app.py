@@ -5,6 +5,10 @@ KEY = os.environ["LTA_API_KEY"]
 BASE = "https://datamall2.mytransport.sg/ltaodataservice/"
 CACHE = "/tmp/stops.json"
 TTL = 86400
+ONEMAP = "https://www.onemap.gov.sg/api/"
+# Parameter Store prefix of the OneMap login (<prefix>-email, <prefix>-password). Empty = place search is off.
+ONEMAP_PARAM = os.environ.get("ONEMAP_PARAM_PREFIX", "")
+token = {"value": "", "expires": 0}
 
 
 def resp(code, body):
@@ -89,6 +93,45 @@ def view(s, **extra):
          "Latitude": float(s["Latitude"]), "Longitude": float(s["Longitude"]), **extra}
 
 
+def onemap_login():
+ import boto3
+ ssm = boto3.client("ssm")
+ get = lambda n: ssm.get_parameter(Name=ONEMAP_PARAM + n, WithDecryption=True)["Parameter"]["Value"]
+ return {"email": get("-email"), "password": get("-password")}
+
+
+def onemap_token(renew=False):
+ if renew or time.time() > token["expires"] - 3600:
+  req = urllib.request.Request(ONEMAP + "auth/post/getToken", data=json.dumps(onemap_login()).encode(),
+                               headers={"Content-Type": "application/json"})
+  with urllib.request.urlopen(req, timeout=6) as r:
+   d = json.load(r)
+  token.update(value=d["access_token"], expires=int(d["expiry_timestamp"]))
+ return token["value"]
+
+
+def places(q):
+ url = ONEMAP + "common/elastic/search?" + urllib.parse.urlencode(
+  {"searchVal": q, "returnGeom": "Y", "getAddrDetails": "Y", "pageNum": 1})
+ for renew in (False, True):
+  try:
+   req = urllib.request.Request(url, headers={"Authorization": onemap_token(renew)})
+   with urllib.request.urlopen(req, timeout=6) as r:
+    found = json.load(r).get("results", [])
+   break
+  except urllib.error.HTTPError as e:
+   if renew or e.code not in (401, 403):
+    raise
+ out, seen = [], set()
+ for p in found:
+  lat, lon = float(p["LATITUDE"]), float(p["LONGITUDE"])
+  spot = (round(lat, 3), round(lon, 3))  # OneMap often lists one spot under several names
+  if spot not in seen:
+   seen.add(spot)
+   out.append({"Name": p["SEARCHVAL"], "Address": p["ADDRESS"], "Latitude": lat, "Longitude": lon})
+ return out[:3]
+
+
 def lambda_handler(event, context):
  p = event.get("queryStringParameters") or {}
  path = event.get("path") or ""
@@ -115,6 +158,13 @@ def lambda_handler(event, context):
    if len(q) < 2:
     return resp(400, {"error": "q must be at least 2 characters"})
    return resp(200, {"stops": search(q)})
+  if path.endswith("/places"):
+   q = (p.get("q") or "").strip()[:80]
+   if len(q) < 3:
+    return resp(400, {"error": "q must be at least 3 characters"})
+   if not ONEMAP_PARAM:
+    return resp(503, {"error": "place search is not configured"})
+   return resp(200, {"places": places(q)})
   if path.endswith("/stop"):
    if not p.get("code"):
     return resp(400, {"error": "code query parameter is required"})
@@ -124,8 +174,8 @@ def lambda_handler(event, context):
    return resp(404, {"error": "bus stop not found"})
   return resp(404, {"error": "not found"})
  except urllib.error.URLError as e:
-  print("LTA error", e)
-  return resp(502, {"error": "upstream LTA API error"})
+  print("upstream error", e)
+  return resp(502, {"error": "upstream API error"})
  except Exception as e:
   print("error", e)
   return resp(500, {"error": "internal server error"})

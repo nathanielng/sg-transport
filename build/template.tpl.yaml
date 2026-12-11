@@ -13,9 +13,16 @@ Metadata:
       - Label: { default: "Existing resources (leave empty to create them)" }
         Parameters: [ExistingDistributionId, ExistingBucketName, ExistingKeyParameterName]
       - Label: { default: Options }
-        Parameters: [DeployPage, RotationNonce]
+        Parameters: [DeployPage, RotationNonce, OneMapParameterPrefix]
 
 Parameters:
+  OneMapParameterPrefix:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^/.+"
+    Description: >-
+      For postal code and address search: Parameter Store prefix of a OneMap login, stored as SecureStrings
+      <prefix>-email and <prefix>-password (aws/ssm key). Empty = place search is off.
   LtaApiKey:
     Type: String
     NoEcho: true
@@ -58,6 +65,7 @@ Parameters:
       own parameter, update its value first, then change this value to push it to API Gateway and CloudFront.
 
 Conditions:
+  HasOneMap: !Not [!Equals [!Ref OneMapParameterPrefix, ""]]
   CreateDistribution: !Equals [!Ref ExistingDistributionId, ""]
   UseExistingDistribution: !Not [!Equals [!Ref ExistingDistributionId, ""]]
   CreateBucket: !Equals [!Ref ExistingBucketName, ""]
@@ -124,6 +132,18 @@ Resources:
         Statement:
           - { Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: "sts:AssumeRole" }
       ManagedPolicyArns: ["arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"]
+      Policies: !If
+        - HasOneMap
+        - - PolicyName: onemap-login
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                - Effect: Allow
+                  Action: "ssm:GetParameter"
+                  Resource:
+                    - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${OneMapParameterPrefix}-email"
+                    - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${OneMapParameterPrefix}-password"
+        - !Ref AWS::NoValue
 
   ApiFunction:
     Type: AWS::Lambda::Function
@@ -137,6 +157,7 @@ Resources:
       Environment:
         Variables:
           LTA_API_KEY: !Ref LtaApiKey
+          ONEMAP_PARAM_PREFIX: !Ref OneMapParameterPrefix
       Code:
         ZipFile: |
 @@APPFN@@
@@ -180,6 +201,14 @@ Resources:
                 httpMethod: POST
                 uri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ApiFunction.Arn}/invocations"
           /search:
+            get:
+              security: [{ api_key: [] }]
+              responses: {}
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ApiFunction.Arn}/invocations"
+          /places:
             get:
               security: [{ api_key: [] }]
               responses: {}
