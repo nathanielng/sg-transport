@@ -13,11 +13,12 @@
 
   const PX_PER_METRE = 15;
   const HEIGHT_PX = 150;
-  const GAP = 21;          // metres from one bus to the next
+  const GAP = 22;          // metres from one bus to the next
   const SPEED = 5.5;       // metres per second
-  const LENGTH = 12;
-  const WIDTH = 2.6;
-  const WHEEL = 0.55;
+  // Proportions measured from photographs: length by number of decks.
+  const LENGTH = { 1: 13.4, 2: 13.8 };
+  const WIDTH = 2.55;
+  const WHEEL = 0.49;
 
   const LIVERIES = {
     coral:  { top: "#e8603c", mid: "#f4f4f2", low: "#7a3585" },
@@ -86,48 +87,55 @@
     g.restore();
   }
 
-  // The side with the doors. x runs from the front (0) to the back (LENGTH).
+  // The side with the doors. x runs from the front (0) to the back.
   function side(livery, decks, axles) {
-    const top = decks === 2 ? 4.4 : 3.15;
-    return painted(LENGTH - 0.5, 0.4, top - 0.05, (g) => {
+    const top = decks === 2 ? 4.4 : 3.05;
+    const L = LENGTH[decks];
+    return painted(L - 0.5, 0.35, top - 0.05, (g) => {
       g.translate(-0.25, 0);
-      box(g, 0, 0.4, LENGTH, top - 0.45, 0.1, livery.mid);
+      box(g, 0, 0.35, L, top - 0.4, 0.1, livery.mid);
       // diagonal sweeps: roof colour towards the back, skirt colour rising behind
-      if (decks === 2) polygon(g, livery.top, [[6.6, 2.35], [9.6, 4.4], [12, 4.4], [12, 2.0], [11.4, 2.35]]);
-      else polygon(g, livery.top, [[8.4, 2.75], [9.6, 3.15], [12, 3.15], [12, 2.75]]);
-      polygon(g, livery.low, [[3.6, 0.4], [8.2, 1.5], [12, 1.5], [12, 0.4]]);
-      box(g, 0, 0.4, LENGTH, 0.22, 0, livery.low);
+      if (decks === 2) polygon(g, livery.top, [[7.4, 2.55], [10.6, 4.4], [L, 4.4], [L, 2.1], [L - 0.7, 2.55]]);
+      else polygon(g, livery.top, [[L - 3.6, 1.2], [L - 2.9, 1.42], [L, 1.42], [L, 1.2]]);
+      polygon(g, livery.low, [[4.2, 0.35], [9.4, 1.42], [L, 1.42], [L, 0.35]]);
+      box(g, 0, 0.35, L, 0.22, 0, livery.low);
       g.fillStyle = livery.top;
-      g.fillRect(0, top - 0.3, LENGTH, 0.25);
+      g.fillRect(0, top - 0.24, L, 0.19);
 
-      const windows = (y, h, from) => {
-        box(g, from, y - 0.05, LENGTH - 0.35 - from, h + 0.1, 0.14, "#0c0f13");
-        const step = (LENGTH - 0.45 - from) / 7;
-        for (let i = 0; i < 7; i++) glass(g, from + 0.05 + i * step, y, step - 0.07, h);
+      const windows = (y, h, from, count) => {
+        box(g, from, y - 0.05, L - 0.35 - from, h + 0.1, 0.14, "#0c0f13");
+        const step = (L - 0.45 - from) / count;
+        for (let i = 0; i < count; i++) glass(g, from + 0.05 + i * step, y, step - 0.07, h);
       };
-      if (decks === 2) windows(3.0, 0.9, 0.3);
-      windows(1.55, 0.85, 1.7);
+      if (decks === 2) {
+        windows(3.18, 0.9, 0.3, 8);
+        windows(1.5, 1.0, 1.9, 7);
+      } else {
+        windows(1.4, 1.34, 1.9, 8);
+      }
 
-      for (const x of decks === 2 ? [0.4, 5.1] : [0.4, 5.4]) {
-        box(g, x, 0.5, 1.2, 1.95, 0.08, "#0c0f13");
-        glass(g, x + 0.07, 0.58, 0.5, 1.8, 0.05);
-        glass(g, x + 0.63, 0.58, 0.5, 1.8, 0.05);
+      const doorTop = decks === 2 ? 2.55 : 2.62;
+      for (const [x, w] of decks === 2 ? [[0.3, 1.3], [6.0, 1.3]] : [[0.25, 1.5], [6.9, 1.55]]) {
+        box(g, x, 0.42, w, doorTop - 0.42, 0.08, "#0c0f13");
+        const leaf = (w - 0.2) / 2;
+        glass(g, x + 0.07, 0.5, leaf, doorTop - 0.58, 0.05);
+        glass(g, x + 0.13 + leaf, 0.5, leaf, doorTop - 0.58, 0.05);
         g.fillStyle = "#c9ced6";
-        g.fillRect(x + 0.45, 1.1, 0.04, 0.55);
-        g.fillRect(x + 0.72, 1.1, 0.04, 0.55);
+        g.fillRect(x + w / 2 - 0.15, 1.1, 0.04, 0.55);
+        g.fillRect(x + w / 2 + 0.11, 1.1, 0.04, 0.55);
       }
       for (const x of axles) {
         g.fillStyle = "#101216";
         g.beginPath();
-        g.arc(x, WHEEL, WHEEL + 0.14, 0, Math.PI);
+        g.arc(x, WHEEL, WHEEL + 0.12, 0, Math.PI);
         g.fill();
       }
-      box(g, LENGTH - 0.42, 0.9, 0.12, 0.5, 0.03, "#e5383b");
+      box(g, L - 0.42, 0.9, 0.12, 0.5, 0.03, "#e5383b");
     });
   }
 
   function front(livery, decks, route) {
-    const top = decks === 2 ? 4.4 : 3.15;
+    const top = decks === 2 ? 4.4 : 3.05;
     const w = WIDTH - 0.36;
     return painted(w, 0.4, top - 0.05, (g) => {
       box(g, 0, 0.4, w, top - 0.45, 0.25, livery.mid);
@@ -140,9 +148,9 @@
         box(g, 0.06, 1.05, w - 0.12, 1.32, 0.45, "#0c0f13");
         glass(g, 0.13, 1.12, w - 0.26, 1.18, 0.4);
       } else {
-        box(g, 0.06, 1.05, w - 0.12, 1.9, 0.35, "#0c0f13");
-        glass(g, 0.13, 1.12, w - 0.26, 1.35, 0.3);
-        lettering(g, route, w / 2, 2.7, 0.34);
+        box(g, 0.06, 1.05, w - 0.12, 1.88, 0.3, "#0c0f13");
+        glass(g, 0.13, 1.12, w - 0.26, 1.34, 0.25);
+        lettering(g, route, w / 2, 2.68, 0.36);
       }
       for (const x of [0.28, 0.5, w - 0.5, w - 0.28]) {
         g.fillStyle = "#fff6d5";
@@ -155,8 +163,8 @@
   }
 
   // A horizontal slice of the body with rounded corners, seen from above.
-  function slab(color, y0, y1, inset = 0) {
-    const x = LENGTH / 2 - inset;
+  function slab(length, color, y0, y1, inset = 0) {
+    const x = length / 2 - inset;
     const z = WIDTH / 2 - inset;
     const r = 0.22;
     const s = new THREE.Shape();
@@ -210,12 +218,13 @@
   // A bus facing -x (it drives to the left), centred on x = 0.
   function makeBus([colour, decks, route]) {
     const livery = LIVERIES[colour];
-    const top = decks === 2 ? 4.4 : 3.15;
-    const axles = decks === 2 ? [2.35, 8.9, 10.25] : [2.35, 9.4];
+    const top = decks === 2 ? 4.4 : 3.05;
+    const axles = decks === 2 ? [2.45, 9.3, 10.7] : [2.65, 9.5];
+    const L = LENGTH[decks];
     const bus = new THREE.Group();
-    bus.add(slab(livery.low, 0.4, 0.9), slab(livery.mid, 0.9, top - 0.28), slab(livery.top, top - 0.28, top), slab(livery.top, top, top + 0.06, 0.25));
+    bus.add(slab(L, livery.low, 0.35, 0.9), slab(L, livery.mid, 0.9, top - 0.24), slab(L, livery.top, top - 0.24, top), slab(L, livery.top, top, top + 0.06, 0.25));
     if (decks === 1) {                  // roof air-conditioning unit
-      const unit = new THREE.Mesh(new THREE.BoxGeometry(4, 0.3, 1.8), flat("#d7dce2"));
+      const unit = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.28, 1.8), flat("#d7dce2"));
       unit.position.set(0.8, top + 0.2, 0);
       bus.add(unit);
     }
@@ -225,14 +234,14 @@
     bus.add(near);
     const face = front(livery, decks, route);
     face.rotation.y = -Math.PI / 2;
-    face.position.x = -LENGTH / 2 - 0.012;
+    face.position.x = -L / 2 - 0.012;
     bus.add(face);
 
     bus.userData.wheels = [];
     for (const x of axles) {
       for (const z of [WIDTH / 2 - 0.12, -(WIDTH / 2 - 0.12)]) {
         const w = wheel();
-        w.position.set(x - LENGTH / 2, WHEEL, z);
+        w.position.set(x - L / 2, WHEEL, z);
         if (z < 0) w.rotation.y = Math.PI;
         bus.add(w);
         bus.userData.wheels.push(w);
@@ -240,12 +249,12 @@
     }
     for (const z of [WIDTH / 2 + 0.28, -(WIDTH / 2 + 0.28)]) {      // mirrors
       const arm = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.45), dark);
-      arm.position.set(-LENGTH / 2 - 0.12, 2.35, z - Math.sign(z) * 0.2);
+      arm.position.set(-L / 2 - 0.12, 2.35, z - Math.sign(z) * 0.2);
       const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.5, 0.24), dark);
-      mirror.position.set(-LENGTH / 2 - 0.18, 2.15, z);
+      mirror.position.set(-L / 2 - 0.18, 2.15, z);
       bus.add(arm, mirror);
     }
-    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(LENGTH + 2, WIDTH + 2), new THREE.MeshBasicMaterial({ map: shadowTexture, transparent: true, depthWrite: false }));
+    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(L + 2, WIDTH + 2), new THREE.MeshBasicMaterial({ map: shadowTexture, transparent: true, depthWrite: false }));
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.y = 0.02;
     bus.add(shadow);
