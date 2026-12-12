@@ -49,7 +49,9 @@
   /* An iPhone with a 390 x 844 point screen: status bar 47, app 763, home indicator 34. */
   .phone { justify-self: center; width: min(280px, 100%); margin: 0 auto; padding: 9px; border-radius: 3.1rem; background: #111827; box-shadow: inset 0 0 0 2px #3b4454, 0 20px 50px rgba(0,0,0,.25); }
   .screen { overflow: hidden; border-radius: 2.55rem; background: #fff; }
-  .screen svg { display: block; width: 100%; height: auto; }
+  .screen svg { display: block; width: 100%; height: auto; color: #000; }
+  :root[data-screen="dark"] .screen { background: #16181c; }
+  :root[data-screen="dark"] .screen svg { color: #fff; }
   .screen img { animation: appear .35s ease; display: block; width: 100%; height: auto; }
   .howto { display: grid; grid-template-columns: 0.9fr 1.1fr; gap: 2.5rem; align-items: center; }
   .view { position: relative; }
@@ -66,8 +68,9 @@
   .controls { display: flex; gap: 0.5rem; margin-top: 0.9rem; }
   .controls button { padding: 0.45rem 1rem; border: 1px solid var(--line); border-radius: 2rem; background: var(--card); color: var(--text); font: inherit; font-size: 0.9rem; cursor: pointer; }
   .tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem; margin-top: 0.9rem; }
-  .tabs button { font: inherit; font-size: 0.85rem; padding: 0.35rem 0.75rem; border-radius: 2rem; border: 1px solid var(--line); background: var(--card); color: var(--muted); cursor: pointer; }
-  .tabs button[aria-pressed="true"] { background: var(--green-soft); color: var(--green); border-color: transparent; font-weight: 600; }
+  .tabs button, .modes button { font: inherit; font-size: 0.85rem; padding: 0.35rem 0.75rem; border-radius: 2rem; border: 1px solid var(--line); background: var(--card); color: var(--muted); cursor: pointer; }
+  .modes { display: flex; justify-content: center; align-items: center; gap: 0.4rem; margin-top: 0.5rem; font-size: 0.8rem; color: var(--muted); }
+  .tabs button[aria-pressed="true"], .modes button[aria-pressed="true"] { background: var(--green-soft); color: var(--green); border-color: transparent; font-weight: 600; }
   @keyframes appear { from { opacity: .35; } to { opacity: 1; } }
   /* The street runs the full width of the window, with a skyline behind and soft edges. */
   .street { position: relative; padding-top: 1.5rem; border-bottom: 1px solid var(--line); overflow: hidden; }
@@ -155,14 +158,14 @@
     <div>
       <div class="phone"><div class="screen">
         <svg viewBox="0 0 390 47" aria-hidden="true">
-          <text x="62" y="32" text-anchor="middle" font-size="17" font-weight="600" fill="#000">9:41</text>
+          <text x="62" y="32" text-anchor="middle" font-size="17" font-weight="600" fill="currentColor">9:41</text>
           <rect x="132" y="11" width="126" height="37" rx="18.5" fill="#000"/>
-          <path d="M289 31h3v-4h-3zM294.5 31h3v-6h-3zM300 31h3v-8.5h-3zM305.5 31h3v-11h-3z" fill="#000"/>
-          <path d="M316 23.5q8-7 16 0M319.5 27q4.5-4 9 0" fill="none" stroke="#000" stroke-width="2.4"/><circle cx="324" cy="30" r="1.8" fill="#000"/>
-          <rect x="340" y="19.5" width="24" height="12" rx="3.5" fill="none" stroke="#000" stroke-opacity=".4"/><rect x="342" y="21.5" width="20" height="8" rx="2" fill="#000"/><path d="M366 23.5v4" stroke="#000" stroke-opacity=".4" stroke-width="2"/>
+          <path d="M289 31h3v-4h-3zM294.5 31h3v-6h-3zM300 31h3v-8.5h-3zM305.5 31h3v-11h-3z" fill="currentColor"/>
+          <path d="M316 23.5q8-7 16 0M319.5 27q4.5-4 9 0" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="324" cy="30" r="1.8" fill="currentColor"/>
+          <rect x="340" y="19.5" width="24" height="12" rx="3.5" fill="none" stroke="currentColor" stroke-opacity=".4"/><rect x="342" y="21.5" width="20" height="8" rx="2" fill="currentColor"/><path d="M366 23.5v4" stroke="currentColor" stroke-opacity=".4" stroke-width="2"/>
         </svg>
         <img id="shot" data-name="favorites" src="screenshots/favorites.png" width="780" height="1526" alt="Favorites tab with stops grouped by distance and live arrival times">
-        <svg viewBox="0 0 390 34" aria-hidden="true"><rect x="126" y="21" width="138" height="5" rx="2.5" fill="#000"/></svg>
+        <svg viewBox="0 0 390 34" aria-hidden="true"><rect x="126" y="21" width="138" height="5" rx="2.5" fill="currentColor"/></svg>
       </div></div>
       <div class="tabs" role="group" aria-label="Choose a screenshot">
         <button type="button" data-shot="favorites" aria-pressed="true" data-alt="Favorites tab with stops grouped by distance and live arrival times">Favorites</button>
@@ -172,6 +175,11 @@
         <button type="button" data-shot="mrt-station" aria-pressed="false" data-alt="An MRT station with its station codes and a button for the bus stops nearby">Station</button>
         <button type="button" data-shot="search" aria-pressed="false" data-alt="Search results with matching places and bus stops">Search</button>
         <button type="button" data-shot="postcode" aria-pressed="false" data-alt="Bus stops within 500 metres of a postal code">Postal code</button>
+      </div>
+      <div class="modes" role="group" aria-label="Screenshot colours">
+        <span>Screen</span>
+        <button type="button" data-mode="light" aria-pressed="true">Light</button>
+        <button type="button" data-mode="dark" aria-pressed="false">Dark</button>
       </div>
     </div>
   </section>
@@ -300,13 +308,25 @@ python3 local_server.py</code></pre>
 </footer>
 
 <script>
-  // Screenshots come in a light and a dark version, following the page's theme.
+  // Screenshots come in a light and a dark version. They follow the page's theme until a button below the phone is used.
   const pageRoot = document.documentElement, pageDark = window.matchMedia("(prefers-color-scheme: dark)");
-  window.shotUrl = (name) => `screenshots/${name}${(pageRoot.dataset.theme ? pageRoot.dataset.theme === "dark" : pageDark.matches) ? "-dark" : ""}.png`;
+  const modeButtons = document.querySelectorAll(".modes button");
+  let screenChoice = null;
+  const pageTheme = () => (pageRoot.dataset.theme ? pageRoot.dataset.theme : pageDark.matches ? "dark" : "light");
+  const screenMode = () => screenChoice || pageTheme();
+  window.shotUrl = (name) => `screenshots/${name}${screenMode() === "dark" ? "-dark" : ""}.png`;
   const shot = document.getElementById("shot");
-  shot.src = shotUrl(shot.dataset.name);
-  new MutationObserver(() => { shot.src = shotUrl(shot.dataset.name); window.dispatchEvent(new Event("themeshots")); }).observe(pageRoot, { attributes: true, attributeFilter: ["data-theme"] });
-  pageDark.addEventListener("change", () => { shot.src = shotUrl(shot.dataset.name); window.dispatchEvent(new Event("themeshots")); });
+  function paintScreen() {
+    pageRoot.dataset.screen = screenMode();
+    modeButtons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === screenMode())));
+    shot.src = shotUrl(shot.dataset.name);
+    window.dispatchEvent(new Event("themeshots"));
+  }
+  const followPage = () => { screenChoice = null; paintScreen(); };
+  new MutationObserver(followPage).observe(pageRoot, { attributes: true, attributeFilter: ["data-theme"] });
+  pageDark.addEventListener("change", followPage);
+  modeButtons.forEach((b) => b.addEventListener("click", () => { screenChoice = b.dataset.mode; paintScreen(); }));
+  paintScreen();
   const buttons = document.querySelectorAll(".tabs button");
   buttons.forEach((button) => button.addEventListener("click", () => {
     shot.dataset.name = button.dataset.shot;

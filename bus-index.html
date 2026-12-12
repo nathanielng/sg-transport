@@ -64,6 +64,12 @@
   .eta { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.35rem; padding: 0.2rem; border-radius: 0.4rem; background: var(--chip); white-space: nowrap; }
   .eta .load { flex-basis: 100%; padding: 0 0.1rem; font-size: 0.7rem; line-height: 1.4; }
   .load.sea { color: var(--svc-load); } .load.sda { color: var(--soon); } .load.lsd { color: var(--danger); font-weight: 600; }
+  .load svg { display: none; }
+  /* map popups are short of room: a small drawing instead of the words, beside the minutes */
+  .popup-arrivals .load { flex-basis: auto; margin-left: auto; padding: 0; line-height: 0; }
+  .popup-arrivals .load svg { display: block; }
+  .popup-arrivals .load small { display: none; }
+  .popup-arrivals .eta b { min-width: 2.3rem; }
   .times-toggle { margin-top: 0.35rem; padding: 0.15rem 0; background: none; color: var(--accent); font-size: 0.8rem; }
   .times { width: 100%; border-collapse: collapse; font-size: 0.75rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .times th { font-weight: 600; color: var(--text-muted); text-align: left; padding: 0.15rem 0.2rem; }
@@ -85,6 +91,7 @@
   #mrt-map .leaflet-tooltip.mrt-label { padding: 0 0.25rem; background: var(--bg); color: var(--text); border: none; box-shadow: none; font-size: 0.65rem; opacity: 0.9; }
   #mrt-map:not(.labels) .mrt-label { display: none; }
   #mrt-map .leaflet-tooltip-right.mrt-label::before { display: none; }
+  @media (min-width: 760px) { body.wide { max-width: 1100px; } body.wide #mrt-map { height: calc(100dvh - 12rem); min-height: 28rem; } }
   .lines { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-bottom: 0.5rem; }
   .lines button { padding: 0.1rem 0.5rem; font-size: 0.75rem; font-weight: 700; color: #fff; border: 2px solid transparent; }
   .lines button[aria-pressed="true"] { border-color: var(--text); }
@@ -99,7 +106,7 @@
   .pin.open svg { transform: scale(1.25); }
   .me { width: 16px; height: 16px; border-radius: 50%; background: #2563eb; border: 3px solid #fff; box-shadow: 0 0 0 6px rgba(37,99,235,.25); }
   .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--bg); color: var(--text); }
-  .leaflet-popup-content { margin: 0.7rem; width: 220px !important; }
+  .leaflet-popup-content { margin: 0.7rem; width: 240px !important; }
   .popup-head { display: flex; align-items: flex-start; gap: 0.5rem; padding-right: 0.8rem; }
   .popup-head > div { flex: 1; }
   .popup-arrivals { margin-top: 0.45rem; font-size: 0.85rem; max-height: 9rem; overflow-y: auto; }
@@ -401,7 +408,15 @@
     // ---- arrivals
     // LTA reports how full each bus is
     const LOADS = { SEA: "Seats", SDA: "Standing", LSD: "Limited standing" };
-    const loadText = (bus) => (bus && bus.EstimatedArrival && LOADS[bus.Load] ? `<span class="load ${bus.Load.toLowerCase()}">${LOADS[bus.Load]}</span>` : "");
+    const svg = (paths) => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+    const person = (x, s) => `<circle cx="${x}" cy="${12 - 7 * s}" r="${2 * s}" fill="currentColor"/><path d="M${x} ${12 - 4 * s}v${7 * s}M${x - 3.5 * s} ${12 - 1 * s}h${7 * s}M${x} ${12 + 3 * s}l${-3 * s} ${6 * s}M${x} ${12 + 3 * s}l${3 * s} ${6 * s}"/>`;
+    const LOAD_ICONS = {
+      SEA: svg('<path d="M7.500 3h3.200l1.600 10H9.100z" fill="currentColor" stroke-width="1.200"/><rect x="9" y="12.500" width="10" height="4" rx="1.500" fill="currentColor" stroke-width="1.200"/><path d="M10.500 17v4M17.500 17v4"/>'),   // a seat
+      SDA: svg(person(12, 1)),                                                                          // someone standing
+      LSD: svg(person(8, 0.8) + person(16, 0.8)),                                                      // a few standing
+    };
+    const loadText = (bus) => (bus && bus.EstimatedArrival && LOADS[bus.Load]
+      ? `<span class="load ${bus.Load.toLowerCase()}" title="${LOADS[bus.Load]}" role="img" aria-label="${LOADS[bus.Load]}">${LOAD_ICONS[bus.Load]}<small>${LOADS[bus.Load]}</small></span>` : "");
     function eta(iso) {
       if (!iso) return '<span>–</span>';
       const mins = Math.round((new Date(iso) - new Date()) / 60000);
@@ -733,6 +748,8 @@
     // ---- tabs and search
     function showPanel(name) {
       ["search", "favorites", "nearby", "map", "mrt"].forEach((p) => ($(`panel-${p}`).hidden = p !== name));
+      document.body.classList.toggle("wide", name === "mrt");        // on a large screen the MRT map gets more room
+      if (name === "mrt" && mrtMap) setTimeout(() => mrtMap.invalidateSize(), 50);
     }
     let searchTimer = null;
     let searchSeq = 0;
