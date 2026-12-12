@@ -161,13 +161,15 @@
           <path d="M316 23.5q8-7 16 0M319.5 27q4.5-4 9 0" fill="none" stroke="#000" stroke-width="2.4"/><circle cx="324" cy="30" r="1.8" fill="#000"/>
           <rect x="340" y="19.5" width="24" height="12" rx="3.5" fill="none" stroke="#000" stroke-opacity=".4"/><rect x="342" y="21.5" width="20" height="8" rx="2" fill="#000"/><path d="M366 23.5v4" stroke="#000" stroke-opacity=".4" stroke-width="2"/>
         </svg>
-        <img id="shot" src="screenshots/favorites.png" width="780" height="1526" alt="Favorites tab with stops grouped by distance and live arrival times">
+        <img id="shot" data-name="favorites" src="screenshots/favorites.png" width="780" height="1526" alt="Favorites tab with stops grouped by distance and live arrival times">
         <svg viewBox="0 0 390 34" aria-hidden="true"><rect x="126" y="21" width="138" height="5" rx="2.5" fill="#000"/></svg>
       </div></div>
       <div class="tabs" role="group" aria-label="Choose a screenshot">
         <button type="button" data-shot="favorites" aria-pressed="true" data-alt="Favorites tab with stops grouped by distance and live arrival times">Favorites</button>
         <button type="button" data-shot="nearby" aria-pressed="false" data-alt="Nearby tab with favorite stops listed first">Nearby</button>
         <button type="button" data-shot="map" aria-pressed="false" data-alt="Map tab with a stop popup showing arrivals">Map</button>
+        <button type="button" data-shot="mrt" aria-pressed="false" data-alt="MRT tab with every MRT and LRT line in its official colour">MRT</button>
+        <button type="button" data-shot="mrt-station" aria-pressed="false" data-alt="An MRT station with its station codes and a button for the bus stops nearby">Station</button>
         <button type="button" data-shot="search" aria-pressed="false" data-alt="Search results with matching places and bus stops">Search</button>
         <button type="button" data-shot="postcode" aria-pressed="false" data-alt="Bus stops within 500 metres of a postal code">Postal code</button>
       </div>
@@ -298,10 +300,17 @@ python3 local_server.py</code></pre>
 </footer>
 
 <script>
+  // Screenshots come in a light and a dark version, following the page's theme.
+  const pageRoot = document.documentElement, pageDark = window.matchMedia("(prefers-color-scheme: dark)");
+  window.shotUrl = (name) => `screenshots/${name}${(pageRoot.dataset.theme ? pageRoot.dataset.theme === "dark" : pageDark.matches) ? "-dark" : ""}.png`;
   const shot = document.getElementById("shot");
+  shot.src = shotUrl(shot.dataset.name);
+  new MutationObserver(() => { shot.src = shotUrl(shot.dataset.name); window.dispatchEvent(new Event("themeshots")); }).observe(pageRoot, { attributes: true, attributeFilter: ["data-theme"] });
+  pageDark.addEventListener("change", () => { shot.src = shotUrl(shot.dataset.name); window.dispatchEvent(new Event("themeshots")); });
   const buttons = document.querySelectorAll(".tabs button");
   buttons.forEach((button) => button.addEventListener("click", () => {
-    shot.src = `screenshots/${button.dataset.shot}.png`;
+    shot.dataset.name = button.dataset.shot;
+    shot.src = shotUrl(button.dataset.shot);
     shot.alt = button.dataset.alt;
     buttons.forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
   }));

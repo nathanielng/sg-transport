@@ -11,11 +11,11 @@ Singapore bus stops, live bus arrivals, MRT and LRT stations and service alerts,
 
 | Favorites | Nearby | Map |
 |:---:|:---:|:---:|
-| <img src="docs/screenshots/favorites.png" width="260" alt="Favorites tab with stops grouped by distance and live arrival times"> | <img src="docs/screenshots/nearby.png" width="260" alt="Nearby tab with favorite stops listed first"> | <img src="docs/screenshots/map.png" width="260" alt="Map tab with a stop popup showing arrivals"> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/favorites-dark.png"><img src="docs/screenshots/readme/favorites.png" width="260" alt="Favorites tab with stops grouped by distance, live arrival times and how full each bus is"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/nearby-dark.png"><img src="docs/screenshots/readme/nearby.png" width="260" alt="Nearby tab with favorite stops listed first"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/map-dark.png"><img src="docs/screenshots/readme/map.png" width="260" alt="Map tab with a stop popup showing arrivals"></picture> |
 
-| Search by name | Search by postal code |
-|:---:|:---:|
-| <img src="docs/screenshots/search.png" width="260" alt="Search results with matching places and bus stops"> | <img src="docs/screenshots/postcode.png" width="260" alt="Bus stops within 500 m of a postal code"> |
+| Search by name | Search by postal code | MRT map | MRT station |
+|:---:|:---:|:---:|:---:|
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/search-dark.png"><img src="docs/screenshots/readme/search.png" width="195" alt="Search results with matching stations, places and bus stops"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/postcode-dark.png"><img src="docs/screenshots/readme/postcode.png" width="195" alt="Bus stops within 500 m of a postal code"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/mrt-dark.png"><img src="docs/screenshots/readme/mrt.png" width="195" alt="MRT tab with every MRT and LRT line in its official colour"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/mrt-station-dark.png"><img src="docs/screenshots/readme/mrt-station.png" width="195" alt="An MRT station with its station codes and a button for the bus stops nearby"></picture> |
 
 *Screenshots use public stops around Orchard Road.*
 

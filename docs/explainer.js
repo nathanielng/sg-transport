@@ -7,9 +7,9 @@
   // Each step: the screen before, where to tap (points on the app's 390 x 763 area), and the screen after.
   const STEPS = [
     { before: "howto-start", tap: [195, 68], after: "howto-results" },
-    { before: "howto-results", tap: [354, 434], after: "howto-saved" },
+    { before: "howto-results", tap: [354, 517], after: "howto-saved" },
     { before: "howto-start", tap: [306, 153], after: "howto-arrivals" },
-    { before: "nearby", tap: [324, 735], after: "map" },
+    { before: "nearby", tap: [243, 735], after: "map" },
     { before: "howto-arrivals", after: "howto-arrivals", hint: true },
   ];
 
@@ -32,10 +32,13 @@
   let visible = false;
   let timers = [];
 
+  let shown = "";
   const show = (name) => {
-    image.src = `screenshots/${name}.png`;
+    shown = name;
+    image.src = shotUrl(name);
     image.alt = `App screen: ${buttons[step].querySelector("b").textContent}`;
   };
+  window.addEventListener("themeshots", () => { if (shown) image.src = shotUrl(shown); });
   const markAt = (point) => {
     tap.hidden = !point;
     if (!point) return;
