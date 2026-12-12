@@ -694,12 +694,16 @@
       if (!mrtMap) {
         mrtMap = L.map("mrt-map");
         L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&copy; OpenStreetMap contributors, LTA" }).addTo(mrtMap);
+        const stations = networkStations();
+        // LTA gives each line its own platform position, which can be a few hundred metres apart at an interchange.
+        // Every line is drawn to the station's marker, so that they meet there.
+        const spot = {};
+        stations.forEach((s) => s.codes.forEach((c) => (spot[c.code] = [s.lat, s.lon])));
         const layers = {};
         Object.entries(NETWORK.lines).forEach(([line, l]) => {
-          layers[line] = l.edges.map(([a, b]) => L.polyline([NETWORK.stations[a].slice(1), NETWORK.stations[b].slice(1)],
+          layers[line] = l.edges.map(([a, b]) => L.polyline([spot[a], spot[b]],
             { color: lineColour(line), weight: 5, opacity: 0.9, interactive: false }).addTo(mrtMap));
         });
-        const stations = networkStations();
         const rings = [];
         stations.forEach((s) => {
           const lines = [...new Set(s.codes.map((c) => c.line))];
@@ -725,7 +729,7 @@
           picked = picked === b.dataset.line ? null : b.dataset.line;
           document.querySelectorAll("#mrt-lines button").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.line === picked)));
           Object.entries(layers).forEach(([line, list]) => list.forEach((p) => p.setStyle({ opacity: !picked || line === picked ? 0.9 : 0.15 })));
-          if (picked) mrtMap.fitBounds(L.latLngBounds(NETWORK.lines[picked].edges.flat().map((c) => NETWORK.stations[c].slice(1))), { padding: [30, 30] });
+          if (picked) mrtMap.fitBounds(L.latLngBounds(NETWORK.lines[picked].edges.flat().map((c) => spot[c])), { padding: [30, 30] });
           $("mrt-status").textContent = picked ? NETWORK.lines[picked].name : "Tap a station to see its lines and the bus stops near it.";
         });
         // zoomed out, small rings and thick lines keep the lines in sight
