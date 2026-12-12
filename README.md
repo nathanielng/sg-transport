@@ -27,7 +27,7 @@ Singapore bus stops, live bus arrivals, MRT and LRT stations and service alerts,
 - Searching a station name lists matching MRT and LRT stations; pick one for the bus stops within 500 m. Zoom in on the map to see stations
 - Arrivals show whether each bus has seats, standing room or limited standing
 - **First and last bus** under a stop's arrivals lists each service's times for weekdays, Saturdays and Sundays
-- **MRT** tab: a map of every MRT and LRT line in its official colour, with stations. Tap a station for its codes and the bus stops near it; tap a line in the key to pick it out
+- **MRT** tab: a map of every MRT and LRT line in its official colour, with stations. Tap a station for its codes and the bus stops near it; tap a line in the key to pick it out. Zoom in far enough and a **Show exits** button lists the station exits (A, B, C and so on), each with its own bus stops nearby
 - A warning button appears in the header when LTA has train or bus notices, and turns red during a train disruption
 - Favorites and the light/dark theme stay in the browser's `localStorage`
 - Has an iPhone home screen icon
@@ -72,7 +72,7 @@ The Lambda caches the full stop list in `/tmp` for 24 hours. The first call afte
 | `build/template.tpl.yaml` | Template source, with placeholders |
 | `build/build.py` | Inlines the code, page and icon into the template |
 | `build/lines.py` | Refreshes the MRT and LRT line data in the page from the LTA train timetable |
-| `build/stations.py` | Refreshes the MRT and LRT station list in the page from data.gov.sg |
+| `build/stations.py` | Refreshes the MRT and LRT station list and exits in the page from data.gov.sg |
 | `build/apple-touch-icon.png`, `build/icon.svg` | Home screen icon and its source |
 | `bus-stop-finder.yaml` | **Generated** app template. Do not edit by hand |
 | `pipeline.yaml` | Deployment pipeline |
@@ -187,7 +187,7 @@ This project is licensed under the MIT License.
 
 - Data provided by [LTA DataMall](https://datamall.lta.gov.sg/)
 - MRT and LRT lines from the LTA DataMall train timetable (GTFS Schedule)
-- MRT and LRT station locations from [LTA MRT Station Exit](https://data.gov.sg/datasets/d_b39d3a0871985372d7e1637193335da5/view) on data.gov.sg, under the [Singapore Open Data Licence](https://data.gov.sg/open-data-licence)
+- MRT and LRT station locations and exits from [LTA MRT Station Exit](https://data.gov.sg/datasets/d_b39d3a0871985372d7e1637193335da5/view) on data.gov.sg, under the [Singapore Open Data Licence](https://data.gov.sg/open-data-licence)
 - Address search by [OneMap](https://www.onemap.gov.sg/), Singapore Land Authority
 - Maps © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, shown with [Leaflet](https://leafletjs.com/)
 - Built with Python and the LTA DataMall API
