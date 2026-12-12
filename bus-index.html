@@ -87,13 +87,15 @@
   .wide { width: 100%; padding: 0.7rem; margin-top: 0.75rem; }
   [hidden] { display: none !important; }
   #map, #mrt-map { height: calc(100vh - 13.5rem); height: calc(100dvh - 13.5rem - env(safe-area-inset-bottom)); border-radius: 0.5rem; }
+  #mrt-map { height: calc(100vh - 17rem); height: calc(100dvh - 17rem - env(safe-area-inset-bottom)); }   /* the key above it takes more rows on a phone */
   #mrt-map .leaflet-tile-pane { filter: grayscale(0.85) opacity(0.55); }
   #mrt-map .leaflet-tooltip.mrt-label { padding: 0 0.25rem; background: var(--bg); color: var(--text); border: none; box-shadow: none; font-size: 0.65rem; opacity: 0.9; }
   #mrt-map:not(.labels) .mrt-label { display: none; }
   #mrt-map .leaflet-tooltip-right.mrt-label::before { display: none; }
   @media (min-width: 760px) { body.wide { max-width: 1100px; } body.wide #mrt-map { height: calc(100dvh - 12rem); min-height: 28rem; } }
   .lines { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-bottom: 0.5rem; }
-  .lines button { padding: 0.1rem 0.5rem; font-size: 0.75rem; font-weight: 700; color: #fff; border: 2px solid transparent; }
+  .lines button { padding: 0.1rem 0.5rem; font-size: 0.75rem; font-weight: 500; color: #fff; border: 2px solid transparent; }
+  .lines button b { margin-right: 0.15rem; font-weight: 800; }
   .lines button[aria-pressed="true"] { border-color: var(--text); }
   .codes { display: flex; flex-wrap: wrap; gap: 0.25rem; margin: 0.3rem 0 0.1rem; }
   .codes b { padding: 0 0.35rem; border-radius: 0.3rem; color: #fff; font-size: 0.75rem; }
@@ -722,7 +724,7 @@
         // the legend picks one line out: the others fade
         let picked = null;
         $("mrt-lines").innerHTML = Object.entries(NETWORK.lines).map(([line, l]) =>
-          `<button type="button" data-line="${line}" style="background:${lineColour(line)}" title="${esc(l.name)}" aria-pressed="false">${line}</button>`).join("");
+          `<button type="button" data-line="${line}" style="background:${lineColour(line)}" title="${esc(l.name)}" aria-label="${esc(l.name)}" aria-pressed="false"><b>${line}</b> ${esc(l.name.replace(/ Line$/, ""))}</button>`).join("");
         $("mrt-lines").addEventListener("click", (e) => {
           const b = e.target.closest("[data-line]");
           if (!b) return;
