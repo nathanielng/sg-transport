@@ -1,4 +1,4 @@
-# Command-line tool
+# Command-line tool (`sg_transport.py`)
 
 A comprehensive command-line tool for finding bus stops and checking real-time bus arrivals in Singapore.
 
@@ -88,16 +88,16 @@ After installation, try these commands:
 
 ```bash
 # Check bus arrivals at a specific stop
-python bus_stop_finder.py --bus-stop 13011
+python sg_transport.py --bus-stop 13011
 
 # Find bus stops near your current location
-python bus_stop_finder.py
+python sg_transport.py
 
 # Search for a bus stop by code
-python bus_stop_finder.py --search-stop 13011
+python sg_transport.py --search-stop 13011
 
 # Find all stops on a road
-python bus_stop_finder.py --search-road "Orchard"
+python sg_transport.py --search-road "Orchard"
 ```
 
 ## Usage
@@ -108,10 +108,10 @@ Get real-time arrival times for all buses at a bus stop:
 
 ```bash
 # Check arrivals at bus stop 13011
-python bus_stop_finder.py --bus-stop 13011
+python sg_transport.py --bus-stop 13011
 
 # Or use the short form
-python bus_stop_finder.py -b 13011
+python sg_transport.py -b 13011
 ```
 
 **Output:**
@@ -131,10 +131,10 @@ Legend: 🟢 Seats Available | 🟡 Standing Available | 🔴 Limited Standing
 
 ```bash
 # Find stops within 500m of your current location
-python bus_stop_finder.py
+python sg_transport.py
 
 # Find stops within 1km radius
-python bus_stop_finder.py --radius 1.0
+python sg_transport.py --radius 1.0
 ```
 
 #### Use Advanced GPS Detection
@@ -146,27 +146,27 @@ For better location accuracy using WiFi/cell tower triangulation:
 uv pip install geocoder
 
 # Then use the --gps flag
-python bus_stop_finder.py --gps
+python sg_transport.py --gps
 
 # Combine with custom radius
-python bus_stop_finder.py --gps --radius 1.0
+python sg_transport.py --gps --radius 1.0
 ```
 
 #### Use Specific Coordinates
 
 ```bash
 # Marina Bay Sands area
-python bus_stop_finder.py --lat 1.2834 --lon 103.8607
+python sg_transport.py --lat 1.2834 --lon 103.8607
 
 # With custom radius
-python bus_stop_finder.py --lat 1.2834 --lon 103.8607 --radius 0.3
+python sg_transport.py --lat 1.2834 --lon 103.8607 --radius 0.3
 ```
 
 #### Force Fresh Data
 
 ```bash
 # Bypass cache and fetch fresh data from API
-python bus_stop_finder.py --no-cache
+python sg_transport.py --no-cache
 ```
 
 ### Search for Bus Stops
@@ -175,21 +175,21 @@ python bus_stop_finder.py --no-cache
 
 ```bash
 # Get detailed information about a specific bus stop
-python bus_stop_finder.py --search-stop 13011
+python sg_transport.py --search-stop 13011
 ```
 
 #### Search by Road Name
 
 ```bash
 # Find all bus stops on a road (case-insensitive partial match)
-python bus_stop_finder.py --search-road "Orchard"
-python bus_stop_finder.py --search-road "Toa Payoh"
+python sg_transport.py --search-road "Orchard"
+python sg_transport.py --search-road "Toa Payoh"
 ```
 
 ### Command Line Options
 
 ```
-usage: bus_stop_finder.py [-h] [--bus-stop BUS_STOP] [--search-stop SEARCH_STOP]
+usage: sg_transport.py [-h] [--bus-stop BUS_STOP] [--search-stop SEARCH_STOP]
                           [--search-road SEARCH_ROAD] [--lat LAT] [--lon LON]
                           [--radius RADIUS] [--no-cache] [--gps]
 
@@ -211,20 +211,20 @@ optional arguments:
                         accuracy (requires geocoder library)
 
 Examples:
-  bus_stop_finder.py                           # Use current location (IP-based)
-  bus_stop_finder.py --bus-stop 13011          # Check arrivals at stop 13011
-  bus_stop_finder.py --search-stop 13011       # Show details for stop 13011
-  bus_stop_finder.py --search-road "Orchard"   # Find all stops on Orchard Road
-  bus_stop_finder.py --lat 1.2834 --lon 103.8607  # Use specific coordinates
-  bus_stop_finder.py --radius 1.0              # Search within 1km radius
-  bus_stop_finder.py --no-cache                # Force fresh data from API
-  bus_stop_finder.py --gps                     # Use advanced GPS detection
+  sg_transport.py                           # Use current location (IP-based)
+  sg_transport.py --bus-stop 13011          # Check arrivals at stop 13011
+  sg_transport.py --search-stop 13011       # Show details for stop 13011
+  sg_transport.py --search-road "Orchard"   # Find all stops on Orchard Road
+  sg_transport.py --lat 1.2834 --lon 103.8607  # Use specific coordinates
+  sg_transport.py --radius 1.0              # Search within 1km radius
+  sg_transport.py --no-cache                # Force fresh data from API
+  sg_transport.py --gps                     # Use advanced GPS detection
 ```
 
 ### Programmatic Usage
 
 ```python
-from bus_stop_finder import (
+from sg_transport import (
     find_nearby_bus_stops, 
     display_bus_stops, 
     get_current_location,

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Bus Stop Finder - Singapore LTA DataMall API Tool
+Singapore Bus & Train (command line) - Singapore LTA DataMall API Tool
 
 A comprehensive command-line tool for finding bus stops and checking real-time
 bus arrivals in Singapore using the LTA DataMall API.
@@ -43,7 +43,7 @@ Environment Variables:
 API Documentation:
     https://datamall.lta.gov.sg/content/datamall/en/dynamic-data.html
 
-Author: Singapore Bus Stop Finder
+Author: Singapore Bus & Train
 License: MIT
 """
 

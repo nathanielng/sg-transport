@@ -3,7 +3,7 @@
 Singapore bus stops, live bus arrivals, MRT and LRT stations and service alerts, using the LTA DataMall API. This repo has two parts:
 
 - **Web app**: a mobile-friendly page and a small API. Run it on your computer or on AWS. See [Web app](#web-app).
-- **`bus_stop_finder.py`**: a command-line tool that runs locally. See [CLI.md](CLI.md).
+- **`sg_transport.py`**: a command-line tool that runs locally. See [CLI.md](CLI.md).
 
 [Project page](https://nathanielng.github.io/sg-transport/)
 
