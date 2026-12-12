@@ -25,9 +25,10 @@ Singapore bus stops, live bus arrivals, MRT and LRT stations and service alerts,
 - **Nearby** tab: stops within 500 m of you, with your favorites in their own section
 - **Map** tab: pins for nearby stops, plus amber star pins for all your favorites. Tap a pin for arrivals and to add or remove a favorite. After moving the map, **Search this area** shows up to 10 stops nearest its centre (within 1 km)
 - Searching a station name lists matching MRT and LRT stations; pick one for the bus stops within 500 m. Zoom in on the map to see stations
-- Arrivals show whether each bus has seats, standing room or limited standing
+- Arrivals show the next three buses for each service and where the first is heading. Each tile says whether that bus has seats, standing room or limited standing, and marks wheelchair-accessible and double-deck buses. Italic times come from the timetable, not live tracking
+- In a **Map** popup, tap a bus to see where it is right now
 - **First and last bus** under a stop's arrivals lists each service's times for weekdays, Saturdays and Sundays
-- **MRT** tab: a map of every MRT and LRT line in its official colour, with stations. Tap a station for its codes and the bus stops near it; tap a line in the key to pick it out. Zoom in far enough and a **Show exits** button lists the station exits (A, B, C and so on), each with its own bus stops nearby
+- **MRT** tab: a map of every MRT and LRT line in its official colour, with stations. Tap a station for its codes and the bus stops near it; tap a line in the key to pick it out, and a **Show crowd levels** button colours its stations by how busy they are now. Zoom in far enough and a **Show exits** button lists the station exits (A, B, C and so on), each with its own bus stops nearby
 - A warning button appears in the header when LTA has train or bus notices, and turns red during a train disruption
 - Favorites and the light/dark theme stay in the browser's `localStorage`
 - Has an iPhone home screen icon
@@ -51,6 +52,7 @@ CloudFront adds the API key on the server side, so the browser never sees it and
 | Route | Purpose |
 |---|---|
 | `GET /firstlast?code=` | First and last bus times at a stop, for weekdays, Saturdays and Sundays |
+| `GET /crowd?line=` | How busy the stations of a line are (`NS`, `EW`, `NE`, `CC`, `DT`, `TE`, `BP`, `SK` or `PG`) |
 | `GET /alerts` | Train disruptions and train and bus notices from LTA |
 | `GET /nearby?lat=&lon=&radius=` | Stops within `radius` km (0.1 to 5, default 0.5), nearest first |
 | `GET /stop?code=` | One stop by code |

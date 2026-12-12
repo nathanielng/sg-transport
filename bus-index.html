@@ -60,9 +60,24 @@
   .popup-head .icon-btn { width: 1.9rem; height: 1.9rem; font-size: 0.95rem; }
   .arrivals { margin-top: 0.4rem; font-size: 0.9rem; }
   .arrivals:empty { display: none; }
-  .etas { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.4rem, 1fr)); gap: 0.3rem; }
+  .etas { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: 0.3rem; }
   .eta { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.35rem; padding: 0.2rem; border-radius: 0.4rem; background: var(--chip); white-space: nowrap; }
-  .eta .load { flex-basis: 100%; padding: 0 0.1rem; font-size: 0.7rem; line-height: 1.4; }
+  .eta > b { order: 1; } .eta > .t { order: 2; } .eta > .feat { order: 3; margin-left: auto; } .eta > .load { order: 4; } .eta > .later { order: 5; margin-left: auto; } .eta > .dest { order: 6; }
+  .eta .load { padding: 0 0.1rem; font-size: 0.7rem; line-height: 1.4; }
+  .eta .later, .eta .dest { font-size: 0.7rem; line-height: 1.4; color: var(--text-muted); }
+  .eta .dest { flex-basis: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .feat { display: inline-flex; gap: 0.2rem; color: var(--text-muted); line-height: 0; }
+  .feat svg { width: 14px; height: 14px; }
+  .eta .sched { font-style: italic; opacity: 0.8; }
+  .etas-note { margin-top: 0.3rem; font-size: 0.7rem; color: var(--text-muted); }
+  .hint-bus { display: none; }
+  .popup-arrivals .hint-bus { display: inline; }
+  .popup-arrivals .eta[data-lat] { cursor: pointer; }
+  .popup-arrivals .eta > .feat { order: 4; margin-left: 0; }
+  .popup-arrivals .eta > .dest { display: none; }
+  .bus-pin span { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; padding: 0.15rem 0.55rem; border-radius: 1rem; background: #2563eb; color: #fff; font-size: 0.75rem; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+  .mrt-tools { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+  .sub.crowd:empty { display: none; }
   .load.sea { color: var(--svc-load); } .load.sda { color: var(--soon); } .load.lsd { color: var(--danger); font-weight: 600; }
   .load svg { display: none; }
   /* map popups are short of room: a small drawing instead of the words, beside the minutes */
@@ -78,7 +93,7 @@
   .popup-arrivals .times { font-size: 0.66rem; }
   .popup-arrivals:has(.times) { max-height: 13rem; }
   .eta b { min-width: 2.7rem; text-align: center; padding: 0.05rem 0.2rem; border-radius: 0.3rem; background: var(--svc-bg); color: var(--svc); }
-  .eta span:not(.load) { color: var(--eta); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .eta span:not(.load):not(.feat) { color: var(--eta); font-weight: 600; font-variant-numeric: tabular-nums; }
   .eta span small { font-weight: 400; opacity: 0.7; }
   .eta span.soon { color: var(--soon); }
   .note { margin: 0.75rem 0; color: var(--text-muted); font-size: 0.9rem; }
@@ -93,7 +108,7 @@
   #mrt-map:not(.labels) .mrt-label { display: none; }
   #mrt-map .leaflet-tooltip-right.mrt-label::before { display: none; }
   @media (min-width: 760px) { body.wide { max-width: 1100px; } body.wide #mrt-map { height: calc(100dvh - 12rem); min-height: 28rem; } }
-  .exits-toggle { margin: 0 0 0.5rem; padding: 0.3rem 0.8rem; font-size: 0.85rem; background: var(--toggle-bg); color: var(--toggle-text); }
+  .exits-toggle { margin: 0 0 0.5rem 0; padding: 0.3rem 0.8rem; font-size: 0.85rem; background: var(--toggle-bg); color: var(--toggle-text); }
   .exits-toggle[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); }
   .exit-pin { background: none; border: none; }
   .exit-pin span { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: #222; color: #fff; border: 2px solid #fff; font: 700 11px/1 system-ui, sans-serif; box-shadow: 0 1px 3px rgba(0,0,0,.5); }
@@ -181,7 +196,10 @@
     <section id="panel-mrt" hidden>
       <div id="mrt-status" class="note">Tap a station to see its lines and the bus stops near it.</div>
       <div id="mrt-lines" class="lines"></div>
-      <button id="mrt-exits" type="button" class="exits-toggle" aria-pressed="false" hidden>Show exits</button>
+      <div class="mrt-tools">
+        <button id="mrt-exits" type="button" class="exits-toggle" aria-pressed="false" hidden>Show exits</button>
+        <button id="mrt-crowd" type="button" class="exits-toggle" aria-pressed="false" hidden>Show crowd levels</button>
+      </div>
       <div id="mrt-map"></div>
     </section>
     <section id="panel-map" hidden>
@@ -428,17 +446,44 @@
     };
     const loadText = (bus) => (bus && bus.EstimatedArrival && LOADS[bus.Load]
       ? `<span class="load ${bus.Load.toLowerCase()}" title="${LOADS[bus.Load]}" role="img" aria-label="${LOADS[bus.Load]}">${LOAD_ICONS[bus.Load]}<small>${LOADS[bus.Load]}</small></span>` : "");
-    function eta(iso) {
-      if (!iso) return '<span>–</span>';
-      const mins = Math.round((new Date(iso) - new Date()) / 60000);
-      return mins < 1 ? '<span class="soon">Arr</span>' : `<span${mins <= 2 ? ' class="soon"' : ""}>${mins} <small>min</small></span>`;
+    const minutesTo = (iso) => Math.round((new Date(iso) - new Date()) / 60000);
+    function eta(iso, monitored) {
+      if (!iso) return '<span class="t">–</span>';
+      const mins = minutesTo(iso);
+      // Monitored 0: the time is from the operator's timetable, not from tracking the bus
+      const classes = ["t", mins <= 2 ? "soon" : "", monitored === 0 ? "sched" : ""].filter(Boolean).join(" ");
+      const title = monitored === 0 ? ' title="From the timetable, not live tracking"' : "";
+      return mins < 1 ? `<span class="${classes}"${title}>Arr</span>` : `<span class="${classes}"${title}>${mins} <small>min</small></span>`;
+    }
+    const featureIcons = (bus) => {
+      const draw = (title, paths) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="${title}"><title>${title}</title>${paths}</svg>`;
+      const icons = [];
+      if (bus.Feature === "WAB") icons.push(draw("Wheelchair accessible", '<circle cx="11" cy="4.500" r="1.500"/><path d="M11 8v6h5l2 5M11 11h4"/><path d="M8.500 15a5 5 0 1 0 7 7"/>'));
+      if (bus.Type === "DD") icons.push(draw("Double-decker", '<rect x="5" y="3" width="14" height="16" rx="2.500"/><path d="M5 8.500h14M5 13.500h14M8 19v2M16 19v2"/>'));
+      if (bus.Type === "BD") icons.push(draw("Bendy bus", '<rect x="2.500" y="7" width="19" height="9" rx="2"/><path d="M12 7v9M6 16v2M18 16v2"/>'));
+      return icons.length ? `<span class="feat">${icons.join("")}</span>` : "";
+    };
+    const validPlace = (bus) => parseFloat(bus.Latitude) > 0 && parseFloat(bus.Longitude) > 0;
+    function arrivalTile(v) {
+      const buses = [v.NextBus, v.NextBus2, v.NextBus3].filter((b) => b && b.EstimatedArrival);
+      const first = buses[0];
+      if (!first) return `<div class="eta"><b>${esc(v.ServiceNo)}</b>${eta()}</div>`;
+      const later = buses.slice(1).map((b) => (minutesTo(b.EstimatedArrival) < 1 ? "Arr" : minutesTo(b.EstimatedArrival)));
+      const when = minutesTo(first.EstimatedArrival) < 1 ? "Arr" : `${minutesTo(first.EstimatedArrival)} min`;
+      const where = validPlace(first)
+        ? ` data-lat="${esc(first.Latitude)}" data-lon="${esc(first.Longitude)}" data-svc="${esc(v.ServiceNo)}" data-when="${esc(when)}" data-dest="${esc(first.Destination || "")}" title="Show where this bus is"` : "";
+      return `<div class="eta"${where}><b>${esc(v.ServiceNo)}</b>${eta(first.EstimatedArrival, first.Monitored)}${loadText(first)}${featureIcons(first)}` +
+        (later.length ? `<small class="later">then ${later.join(" · ")}${later.every((m) => m === "Arr") ? "" : " min"}</small>` : "") +
+        (first.Destination ? `<small class="dest">to ${esc(first.Destination)}</small>` : "") + "</div>";
     }
     async function arrivalsHtml(code) {
       try {
         const services = (await api(`/arrival?busStopCode=${encodeURIComponent(code)}`)).Services || [];
         if (!services.length) return "No buses currently serving this stop.";
         services.sort((a, b) => a.ServiceNo.localeCompare(b.ServiceNo, undefined, { numeric: true }));
-        return `<div class="etas">${services.map((v) => `<div class="eta"><b>${esc(v.ServiceNo)}</b>${eta(v.NextBus && v.NextBus.EstimatedArrival)}${loadText(v.NextBus)}</div>`).join("")}</div>`;
+        const notes = [services.some((v) => v.NextBus && v.NextBus.EstimatedArrival && v.NextBus.Monitored === 0) ? "<i>Italic</i> times come from the timetable, not live tracking." : "",
+          services.some((v) => v.NextBus && validPlace(v.NextBus)) ? '<span class="hint-bus">Tap a bus to see where it is.</span>' : ""].filter(Boolean);
+        return `<div class="etas">${services.map(arrivalTile).join("")}</div>${notes.length ? `<div class="etas-note">${notes.join(" ")}</div>` : ""}`;
       } catch (e) {
         return `Failed to load arrivals: ${esc(e.message)}`;
       }
@@ -569,6 +614,8 @@
       });
       const marker = L.marker([stop.Latitude, stop.Longitude], { icon: pinIcon(fav), title: stop.Description, zIndexOffset: fav ? 500 : 0 }).addTo(map);
       box.addEventListener("click", async (e) => {
+        const bus = e.target.closest(".eta[data-lat]");
+        if (bus) { e.stopPropagation(); showBus(stop, bus.dataset); return; }
         const toggle = e.target.closest("[data-times]");
         if (!toggle) return;
         e.stopPropagation();       // the button is redrawn, which the map would take for a tap on itself
@@ -577,6 +624,7 @@
       });
       marker.bindPopup(box);
       marker.on("popupopen", async () => {
+        if (busLayer) busLayer.clearLayers();
         marker.getElement().classList.add("open");
         const target = box.querySelector(".popup-arrivals");
         target.textContent = "Loading arrivals…";
@@ -643,8 +691,21 @@
       setTimeout(() => map.invalidateSize(), 50);
       renderMapMarkers();
     }
+    // Where a bus is now, with a line to the stop it is heading for
+    let busLayer = null;
+    function showBus(stop, d) {
+      if (!busLayer) busLayer = L.layerGroup().addTo(map);
+      busLayer.clearLayers();
+      const at = [parseFloat(d.lat), parseFloat(d.lon)], to = [stop.Latitude, stop.Longitude];
+      L.polyline([at, to], { color: "#2563eb", weight: 3, dashArray: "6 6", interactive: false }).addTo(busLayer);
+      L.marker(at, { zIndexOffset: 2000, interactive: false, icon: L.divIcon({ className: "bus-pin", iconSize: [0, 0],
+        html: `<span><b>${esc(d.svc)}</b> ${esc(d.when)}${d.dest ? ` to ${esc(d.dest)}` : ""}</span>` }) }).addTo(busLayer);
+      map.closePopup();
+      map.fitBounds(L.latLngBounds([at, to]), { padding: [70, 70], maxZoom: 17 });
+    }
     function renderMapMarkers() {
       if (!map) return;
+      if (busLayer) busLayer.clearLayers();
       markers.forEach((m) => map.removeLayer(m));
       markers = [];
       stopMarkers = [];
@@ -716,11 +777,12 @@
             { color: lineColour(line), weight: 5, opacity: 0.9, interactive: false }).addTo(mrtMap));
         });
         const rings = [];
+        const ringOf = {};
         stations.forEach((s) => {
           const lines = [...new Set(s.codes.map((c) => c.line))];
           const box = document.createElement("div");
           box.innerHTML = `<strong>${esc(s.name)}</strong><div class="codes">${s.codes.map((c) => `<b style="background:${lineColour(c.line)}">${esc(c.code)}</b>`).join("")}</div>
-            <button type="button" class="popup-stops">Show bus stops nearby</button>`;
+            <div class="sub crowd"></div><button type="button" class="popup-stops">Show bus stops nearby</button>`;
           box.querySelector("button").addEventListener("click", () => {
             mrtMap.closePopup();
             showPanel("search");
@@ -729,6 +791,7 @@
           const ring = L.circleMarker([s.lat, s.lon], { radius: 5, weight: 3, color: lines.length > 1 ? "#222" : lineColour(lines[0]), fillColor: "#fff", fillOpacity: 1 })
             .bindPopup(box).bindTooltip(s.name, { permanent: true, direction: "right", offset: [6, 0], className: "mrt-label" }).addTo(mrtMap);
           rings.push({ ring, interchange: lines.length > 1 });
+          s.codes.forEach((c) => (ringOf[c.code] = { ring, crowd: box.querySelector(".crowd") }));
         });
         // the legend picks one line out: the others fade
         let picked = null;
@@ -738,6 +801,8 @@
           const b = e.target.closest("[data-line]");
           if (!b) return;
           picked = picked === b.dataset.line ? null : b.dataset.line;
+          clearCrowd();
+          $("mrt-crowd").hidden = !picked;
           document.querySelectorAll("#mrt-lines button").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.line === picked)));
           Object.entries(layers).forEach(([line, list]) => list.forEach((p) => p.setStyle({ opacity: !picked || line === picked ? 0.9 : 0.15 })));
           if (picked) mrtMap.fitBounds(L.latLngBounds(NETWORK.lines[picked].edges.flat().map((c) => spot[c])), { padding: [30, 30] });
@@ -769,6 +834,38 @@
         };
         $("mrt-exits").addEventListener("click", () => { exitsOn = !exitsOn; paintExits(); });
         mrtMap.on("zoomend", paintExits);
+        // how busy each station on the picked line is now, from LTA (one request, kept for 5 minutes)
+        const LEVELS = { l: ["Low", "#22c55e"], m: ["Moderate", "#f59e0b"], h: ["High", "#ef4444"] };
+        const crowds = {};
+        let crowdOn = false;
+        function clearCrowd() {
+          crowdOn = false;
+          Object.values(ringOf).forEach(({ ring, crowd }) => { ring.setStyle({ fillColor: "#fff" }); crowd.textContent = ""; });
+          $("mrt-crowd").textContent = "Show crowd levels";
+          $("mrt-crowd").setAttribute("aria-pressed", "false");
+        }
+        $("mrt-crowd").addEventListener("click", async () => {
+          if (crowdOn) { clearCrowd(); $("mrt-status").textContent = NETWORK.lines[picked].name; return; }
+          const line = picked;
+          $("mrt-crowd").disabled = true;
+          try {
+            if (!crowds[line] || Date.now() - crowds[line].at > 300000) crowds[line] = { at: Date.now(), data: await api(`/crowd?line=${line}`) };
+            if (picked !== line) return;
+            const { stations: levels, until } = crowds[line].data;
+            Object.entries(levels).forEach(([code, level]) => {
+              const found = ringOf[code], info = LEVELS[level];
+              if (!found || !info) return;
+              found.ring.setStyle({ fillColor: info[1] });
+              found.crowd.textContent = `${NETWORK.lines[line].name}: ${info[0].toLowerCase()} crowd`;
+            });
+            crowdOn = true;
+            $("mrt-crowd").textContent = "Hide crowd levels";
+            $("mrt-crowd").setAttribute("aria-pressed", "true");
+            $("mrt-status").textContent = `${NETWORK.lines[line].name}, crowd levels${until ? ` at ${until.slice(11, 16)}` : ""}: green low, amber moderate, red high`;
+          } catch (e) {
+            $("mrt-status").textContent = `Could not load crowd levels: ${e.message}`;
+          } finally { $("mrt-crowd").disabled = false; }
+        });
         const labels = () => {
           paintExits();
           if (!rings[0].ring._point) return;          // not drawn yet

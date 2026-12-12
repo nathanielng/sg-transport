@@ -24,20 +24,58 @@ def lta(path, **q):
   return json.load(r)
 
 
+def fetch_all(path):
+ """Every page of a LTA list (500 rows each), eight pages at a time."""
+ def page(i):
+  for attempt in (1, 2, 3):
+   try:
+    return lta(path, **{"$skip": i * 500}).get("value", [])
+   except urllib.error.URLError:
+    if attempt == 3:
+     raise
+    time.sleep(0.5)
+ rows, start, done = [], 0, False
+ with ThreadPoolExecutor(8) as pool:
+  while not done:
+   pages = list(pool.map(page, range(start, start + 8)))
+   rows += [r for p in pages for r in p]
+   done = any(len(p) < 500 for p in pages)
+   start += 8
+ return rows
+
+
 def stops():
  if os.path.exists(CACHE) and time.time() - os.path.getmtime(CACHE) < TTL:
   with open(CACHE) as f:
    return json.load(f)
- out, skip = [], 0
- while True:
-  page = lta("BusStops", **{"$skip": skip}).get("value", [])
-  if not page:
-   break
-  out += page
-  skip += len(page)
+ out = fetch_all("BusStops")
  with open(CACHE, "w") as f:
   json.dump(out, f)
  return out
+
+
+names = {"at": 0, "by_code": {}}
+
+
+def stop_names():
+ if time.time() - names["at"] > TTL:
+  names.update(at=time.time(), by_code={s["BusStopCode"]: s["Description"] for s in stops()})
+ return names["by_code"]
+
+
+def arrival(code):
+ data = lta("v3/BusArrival", BusStopCode=code)
+ try:
+  known = stop_names()
+ except Exception as e:                    # arrivals are still worth showing without destination names
+  print("no stop names", e)
+  known = {}
+ for service in data.get("Services", []):
+  for key in ("NextBus", "NextBus2", "NextBus3"):
+   bus = service.get(key) or {}
+   if bus.get("DestinationCode") in known:
+    bus["Destination"] = known[bus["DestinationCode"]]
+ return data
 
 
 def dist(a, b, c, d):
@@ -134,16 +172,6 @@ def places(q):
  return out[:3]
 
 
-def route_page(i):
- for attempt in (1, 2, 3):
-  try:
-   return lta("BusRoutes", **{"$skip": i * 500}).get("value", [])
-  except urllib.error.URLError:
-   if attempt == 3:
-    raise
-   time.sleep(0.5)
-
-
 def build_first_last(rows):
  """{stop code: [[service, weekday first, last, Saturday first, last, Sunday first, last], ...]}"""
  end, at = {}, {}
@@ -174,17 +202,36 @@ def first_last():
   with open(ROUTES_CACHE) as f:
    routes.update(at=os.path.getmtime(ROUTES_CACHE), stops=json.load(f))
   return routes["stops"]
- rows, start, done = [], 0, False
- with ThreadPoolExecutor(8) as pool:
-  while not done:
-   pages = list(pool.map(route_page, range(start, start + 8)))
-   rows += [r for page in pages for r in page]
-   done = any(len(page) < 500 for page in pages)
-   start += 8
- routes.update(at=time.time(), stops=build_first_last(rows))
+ routes.update(at=time.time(), stops=build_first_last(fetch_all("BusRoutes")))
  with open(ROUTES_CACHE, "w") as f:
   json.dump(routes["stops"], f)
  return routes["stops"]
+
+
+# Station crowd levels, which LTA serves for one line at a time: our line key -> LTA's codes
+CROWD_LINES = {"NS": ["NSL"], "EW": ["EWL", "CGL"], "NE": ["NEL"], "CC": ["CCL", "CEL"], "DT": ["DTL"], "TE": ["TEL"],
+               "BP": ["BPL"], "SK": ["SLRT"], "PG": ["PLRT"]}
+crowd_cache = {}
+
+
+def crowd(line):
+ """{"stations": {"NS1": "l", ...}, "until": ISO time}: low, moderate or high. LTA updates it every 10 minutes."""
+ hit = crowd_cache.get(line)
+ if hit and time.time() - hit["at"] < 300:
+  return hit["body"]
+ stations, until = {}, ""
+ try:
+  for code in CROWD_LINES[line]:
+   for r in lta("PCDRealTime", TrainLine=code).get("value", []):
+    stations[r["Station"]] = r["CrowdLevel"]
+    until = max(until, r.get("EndTime", ""))
+ except urllib.error.URLError:
+  if hit:
+   return hit["body"]
+  raise
+ body = {"stations": stations, "until": until}
+ crowd_cache[line] = {"at": time.time(), "body": body}
+ return body
 
 
 alerts_cache = {"at": 0, "body": None}
@@ -238,7 +285,7 @@ def lambda_handler(event, context):
   if path.endswith("/arrival"):
    if not p.get("busStopCode"):
     return resp(400, {"error": "busStopCode query parameter is required"})
-   return resp(200, lta("v3/BusArrival", BusStopCode=p["busStopCode"]))
+   return resp(200, arrival(p["busStopCode"]))
   if path.endswith("/search"):
    q = (p.get("q") or "").strip()[:40]
    if len(q) < 2:
@@ -264,6 +311,10 @@ def lambda_handler(event, context):
    return resp(200, {"services": first_last().get(p["code"], [])})
   if path.endswith("/alerts"):
    return resp(200, train_alerts())
+  if path.endswith("/crowd"):
+   if p.get("line") not in CROWD_LINES:
+    return resp(400, {"error": "line must be one of " + ", ".join(CROWD_LINES)})
+   return resp(200, crowd(p["line"]))
   return resp(404, {"error": "not found"})
  except urllib.error.URLError as e:
   print("upstream error", e)
