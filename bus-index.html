@@ -149,6 +149,46 @@
   .station-pin { background: none; border: none; }
   .station-pin svg { display: block; filter: drop-shadow(0 1px 2px rgba(0,0,0,.45)); }
   .popup-stops { width: 100%; margin-top: 0.5rem; padding: 0.45rem; }
+  .popup-route { width: 100%; margin-top: 0.35rem; padding: 0.4rem; background: var(--toggle-bg); color: var(--toggle-text); }
+  /* journey planner */
+  .route-end { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.5rem; }
+  .route-end:first-child { margin-top: 0.25rem; }
+  .route-end .icon-btn { width: 2.4rem; height: 2.4rem; }
+  .dot { flex: none; width: 0.75rem; height: 0.75rem; border-radius: 50%; }
+  .dot.from { background: #16a34a; } .dot.to { background: #dc2626; }
+  #route-suggest { margin-top: 0.3rem; }
+  #route-suggest:empty { display: none; }
+  #route-suggest .place { margin-top: 0.25rem; padding: 0.4rem 0.6rem; }
+  .route-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-top: 0.6rem; }
+  .seg { display: inline-flex; padding: 0.15rem; border-radius: 0.55rem; background: var(--toggle-bg); }
+  .seg button { padding: 0.3rem 0.75rem; background: none; color: var(--toggle-text); font-size: 0.85rem; }
+  .seg button[aria-checked="true"] { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+  .route-bar .exits-toggle { margin: 0; }
+  #route-options { display: grid; gap: 0.45rem; margin-top: 0.5rem; padding: 0.55rem 0.7rem; border-radius: 0.5rem; background: var(--chip); font-size: 0.85rem; }
+  #route-options label { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; }
+  #route-options select { font: inherit; padding: 0.2rem 0.3rem; border-radius: 0.4rem; border: 1px solid var(--input-border); background: var(--bg); color: var(--text); }
+  #route-options input[type="range"] { width: 9rem; padding: 0; }
+  #route-options .hint { color: var(--text-muted); font-size: 0.75rem; }
+  .journey { padding: 0.6rem 0.2rem; border-bottom: 1px solid var(--border); cursor: pointer; }
+  .journey.open { cursor: default; }
+  .journey-head { display: flex; align-items: baseline; gap: 0.5rem; }
+  .journey-head b { font-size: 1.05rem; }
+  .strip { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; margin-top: 0.35rem; font-size: 0.8rem; }
+  .strip .sep { color: var(--text-faint); }
+  .chip { padding: 0.05rem 0.4rem; border-radius: 0.3rem; font-weight: 700; white-space: nowrap; }
+  .chip.bus { background: var(--svc-bg); color: var(--svc); }
+  .chip.rail { color: #fff; }
+  .chip.walk { padding: 0; color: var(--text-muted); font-weight: 400; }
+  .steps { margin: 0.5rem 0 0; }
+  .steps li { display: flex; gap: 0.6rem; padding: 0.4rem 0; border: none; font-size: 0.88rem; }
+  .steps .bar { flex: none; width: 4px; border-radius: 2px; background: var(--border); }
+  .steps .walk .bar { background: repeating-linear-gradient(var(--text-faint) 0 4px, transparent 4px 8px); }
+  .steps .chip { margin-right: 0.25rem; }
+  .steps .also { color: var(--text-muted); font-size: 0.8rem; }
+  .next-bus { margin-top: 0.15rem; font-size: 0.8rem; color: var(--eta); font-weight: 600; }
+  .next-bus:empty { display: none; }
+  #route-map { height: 45vh; margin-top: 0.6rem; border-radius: 0.5rem; }
+  .end-pin { width: 14px; height: 14px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.5); }
 </style>
 </head>
 <body>
@@ -202,6 +242,31 @@
       </div>
       <div id="mrt-map"></div>
     </section>
+    <section id="panel-route" hidden>
+      <div class="route-end"><span class="dot from" aria-hidden="true"></span>
+        <input id="route-from" type="search" placeholder="From: stop, station, postal code or place" aria-label="From" autocomplete="off" />
+        <button id="route-me" type="button" class="icon-btn" title="Start from my location" aria-label="Start from my location">◎</button></div>
+      <div class="route-end"><span class="dot to" aria-hidden="true"></span>
+        <input id="route-to" type="search" placeholder="To: stop, station, postal code or place" aria-label="To" autocomplete="off" />
+        <button id="route-swap" type="button" class="icon-btn" title="Swap start and end" aria-label="Swap start and end">⇅</button></div>
+      <div id="route-suggest"></div>
+      <div class="route-bar">
+        <div class="seg" role="radiogroup" aria-label="Journey planner">
+          <button type="button" role="radio" data-planner="onemap" title="OneMap's planner, which knows the timetables">OneMap</button>
+          <button type="button" role="radio" data-planner="own" title="Our planner, built from LTA's bus routes and the MRT map">Our planner</button>
+        </div>
+        <button id="route-options-toggle" type="button" class="exits-toggle" aria-expanded="false" aria-controls="route-options">Options</button>
+      </div>
+      <div id="route-options" hidden>
+        <label>Travel by <select id="route-mode"><option value="both">Bus and train</option><option value="bus">Bus only</option><option value="rail">Train only</option></select></label>
+        <label>Walk up to <select id="route-walk"><option value="300">300 m</option><option value="600">600 m</option><option value="900">900 m</option><option value="1200">1.2 km</option></select></label>
+        <label data-own>Each change costs <span><input id="route-transfer" type="range" min="0" max="20" step="1" /> <output id="route-transfer-out"></output></span></label>
+        <div class="hint" data-own>Raise this to prefer journeys with fewer changes, even if they take longer.</div>
+      </div>
+      <div id="route-status" class="note"></div>
+      <div id="route-results"></div>
+      <div id="route-map" hidden></div>
+    </section>
     <section id="panel-map" hidden>
       <div id="map-status" class="note"></div>
       <div class="map-wrap">
@@ -217,6 +282,7 @@
     <button data-tab="nearby"><span>◎</span>Nearby</button>
     <button data-tab="map"><span>🗺️</span>Map</button>
     <button data-tab="mrt"><span>🚇</span>MRT</button>
+    <button data-tab="route"><span>🧭</span>Route</button>
   </nav>
 
   <script>
@@ -604,7 +670,8 @@
       const box = document.createElement("div");
       box.innerHTML = `<div class="popup-head"><div><strong>${esc((saved && customName(saved)) || stop.Description)}</strong>
           <div class="sub">${esc([stop.RoadName, code, distance].filter(Boolean).join(" · "))}</div></div>
-          <button class="icon-btn" type="button"></button></div><div class="popup-arrivals"></div>`;
+          <button class="icon-btn" type="button"></button></div><div class="popup-arrivals"></div>
+          <button type="button" class="popup-route" data-route-here>Route here</button>`;
       const star = box.querySelector("button");
       paintStar(star, fav);
       star.addEventListener("click", () => {
@@ -614,6 +681,10 @@
       });
       const marker = L.marker([stop.Latitude, stop.Longitude], { icon: pinIcon(fav), title: stop.Description, zIndexOffset: fav ? 500 : 0 }).addTo(map);
       box.addEventListener("click", async (e) => {
+        if (e.target.closest("[data-route-here]")) {
+          e.stopPropagation();
+          return routeTo({ name: (saved && customName(saved)) || stop.Description, lat: stop.Latitude, lon: stop.Longitude, code });
+        }
         const bus = e.target.closest(".eta[data-lat]");
         if (bus) { e.stopPropagation(); showBus(stop, bus.dataset); return; }
         const toggle = e.target.closest("[data-times]");
@@ -657,7 +728,8 @@
       const icon = L.divIcon({ className: "station-pin", iconSize: [24, 24], iconAnchor: [12, 12], popupAnchor: [0, -12],
         html: `<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="1" width="22" height="22" rx="6" fill="${fill}" stroke="#fff" stroke-width="1.5"/><rect x="7" y="5" width="10" height="11" rx="3" fill="#fff"/><rect x="8.5" y="7" width="7" height="4" rx="1" fill="${fill}"/><circle cx="9.5" cy="13.5" r="1" fill="${fill}"/><circle cx="14.5" cy="13.5" r="1" fill="${fill}"/><path d="M9 16l-2 3M15 16l2 3" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/></svg>` });
       const box = document.createElement("div");
-      box.innerHTML = `<strong>${esc(station.Name)}</strong><div class="sub"></div><button type="button" class="popup-stops">Show bus stops here</button>`;
+      box.innerHTML = `<strong>${esc(station.Name)}</strong><div class="sub"></div><button type="button" class="popup-stops">Show bus stops here</button><button type="button" class="popup-route">Route here</button>`;
+      box.querySelector(".popup-route").addEventListener("click", () => routeTo({ name: station.Name, lat: station.Latitude, lon: station.Longitude }));
       box.querySelector("button").addEventListener("click", () => {
         map.closePopup();
         map.setView([station.Latitude, station.Longitude], 17, { animate: false });
@@ -760,7 +832,7 @@
       return Object.values(byName).map((s) => ({ name: s.name, codes: s.codes,
         lat: s.lats.reduce((a, b) => a + b) / s.lats.length, lon: s.lons.reduce((a, b) => a + b) / s.lons.length }));
     }
-    const lineColour = (line) => `#${NETWORK.lines[line].colour}`;
+    const lineColour = (line) => `#${(NETWORK.lines[line] || {}).colour || "64748b"}`;
     async function showMrt() {
       try { await loadLeaflet(); } catch (e) { $("mrt-status").textContent = e.message; return; }
       if (!mrtMap) {
@@ -883,9 +955,275 @@
       setTimeout(() => mrtMap.invalidateSize(), 50);
     }
 
+    // ---- journey planner: two planners behind one form, chosen with the toggle
+    const ROUTE_KEY = "routeSettings";
+    const route = Object.assign({ planner: "onemap", mode: "both", walk: "600", transfer: 5 },
+      (() => { try { return JSON.parse(localStorage.getItem(ROUTE_KEY)) || {}; } catch { return {}; } })());
+    const routeEnds = { from: null, to: null };     // { name, lat, lon, code }
+    let routeField = null;                           // "from" or "to": the box the suggestions are for
+    let routeChoices = [];
+    let routeJourneys = [];
+    let routeOpen = 0;
+    let routeSeq = 0;
+    let suggestSeq = 0;
+    let routeMap = null;
+    let routeLayer = null;
+    let onemapMissing = false;
+    const saveRoute = () => localStorage.setItem(ROUTE_KEY, JSON.stringify({ planner: route.planner, mode: route.mode, walk: route.walk, transfer: route.transfer }));
+    const lineName = (code) => (NETWORK.lines[code] || {}).name || code;
+    // OneMap writes stop names in capitals
+    const tidy = (name) => (name && name === name.toUpperCase()
+      ? name.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase()).replace(/\b(Mrt|Lrt)\b/g, (w) => w.toUpperCase()) : name || "");
+    const minutes = (s) => `${Math.max(1, Math.round(s / 60))} min`;
+
+    function paintRouteForm() {
+      document.querySelectorAll("[data-planner]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.planner === route.planner)));
+      document.querySelectorAll("[data-own]").forEach((el) => (el.hidden = route.planner !== "own"));
+      $("route-mode").value = route.mode;
+      $("route-walk").value = route.walk;
+      $("route-transfer").value = route.transfer;
+      $("route-transfer-out").textContent = `${route.transfer} min`;
+      ["from", "to"].forEach((end) => { if (routeEnds[end] && document.activeElement !== $(`route-${end}`)) $(`route-${end}`).value = routeEnds[end].name; });
+    }
+
+    function showRoute() {
+      paintRouteForm();
+      if (routeMap) setTimeout(() => routeMap.invalidateSize(), 50);
+    }
+
+    // A stop or station picked from another tab becomes the destination; start from here if we know where that is.
+    function routeTo(place) {
+      routeEnds.to = place;
+      if (!routeEnds.from && userLocation) routeEnds.from = { name: "My location", lat: userLocation.lat, lon: userLocation.lon };
+      if (map) map.closePopup();
+      showTab("route");
+      if (!routeEnds.from) $("route-from").focus();
+      planRoute();
+    }
+
+    // ---- choosing the two ends: favorites, stations, bus stops and (through OneMap) places
+    let suggestTimer = null;
+    function suggestionButtons() {
+      $("route-suggest").innerHTML = routeChoices.map((c, i) =>
+        `<button class="place" type="button" data-choice="${i}"><span class="name">${esc(c.name)}</span><div class="sub">${esc(c.sub || "")}</div></button>`).join("");
+    }
+    function suggest(end) {
+      routeField = end;
+      const q = $(`route-${end}`).value.trim();
+      clearTimeout(suggestTimer);
+      const seq = ++suggestSeq;
+      const mine = [];
+      if (end === "from" && navigator.geolocation) mine.push({ name: "My location", sub: "Where you are now", here: true });
+      const favs = getFavorites().filter((f) => f.lat != null && (!q || favName(f).toLowerCase().includes(q.toLowerCase())))
+        .slice(0, 4).map((f) => ({ name: favName(f), sub: `★ ${[f.roadName, f.code].filter(Boolean).join(" · ")}`, lat: f.lat, lon: f.lon, code: f.code }));
+      const stations = matchingStations(q).map((s) => ({ name: s.Name, sub: "Station", lat: s.Latitude, lon: s.Longitude }));
+      routeChoices = q.length < 2 ? [...mine, ...favs] : [...stations, ...favs];
+      suggestionButtons();
+      if (q.length < 2) return;
+      suggestTimer = setTimeout(async () => {
+        const found = [];
+        try {
+          const { stops } = await api(`/search?q=${encodeURIComponent(q)}`);
+          found.push(...stops.slice(0, 5).map((s) => ({ name: s.Description, sub: `${s.RoadName} · ${s.BusStopCode}`, lat: s.Latitude, lon: s.Longitude, code: s.BusStopCode })));
+        } catch (e) { /* places may still match */ }
+        if (wantsPlaces(q)) {
+          try {
+            found.push(...(await api(`/places?q=${encodeURIComponent(q)}`)).places.map((p) => ({ name: tidy(p.Name), sub: p.Address, lat: p.Latitude, lon: p.Longitude })));
+          } catch (e) { /* no OneMap login: stops and stations only */ }
+        }
+        if (seq !== suggestSeq || routeField !== end) return;
+        routeChoices = [...routeChoices, ...found];
+        suggestionButtons();
+      }, 400);
+    }
+    async function choose(i) {
+      const c = routeChoices[i];
+      const end = routeField;
+      routeChoices = [];
+      $("route-suggest").innerHTML = "";
+      if (c.here) {
+        $(`route-${end}`).value = "Finding you…";
+        try { await getLocation(); } catch (e) { $(`route-${end}`).value = ""; $("route-status").textContent = `Location unavailable: ${e.message}`; return; }
+        routeEnds[end] = { name: "My location", lat: userLocation.lat, lon: userLocation.lon };
+      } else {
+        routeEnds[end] = { name: c.name, lat: c.lat, lon: c.lon, code: c.code };
+      }
+      $(`route-${end}`).value = routeEnds[end].name;
+      $(`route-${end}`).blur();
+      routeField = null;
+      if (end === "from" && !routeEnds.to) $("route-to").focus();
+      planRoute();
+    }
+
+    // ---- asking a planner
+    async function planRoute() {
+      paintRouteForm();
+      const { from, to } = routeEnds;
+      if (!from || !to) return;
+      const seq = ++routeSeq;
+      $("route-status").textContent = route.planner === "own" ? "Planning…" : "Asking OneMap…";
+      $("route-results").innerHTML = "";
+      const q = new URLSearchParams({ from: `${from.lat},${from.lon}`, to: `${to.lat},${to.lon}`, planner: route.planner, mode: route.mode, walk: route.walk, transfer: route.transfer });
+      let data;
+      try {
+        data = await api(`/route?${q}`);
+      } catch (e) {
+        if (seq !== routeSeq) return;
+        if (e.status === 503 && route.planner === "onemap") {
+          // no OneMap login on this server: use ours, and say so
+          onemapMissing = true;
+          route.planner = "own";
+          saveRoute();
+          return planRoute();
+        }
+        $("route-status").textContent = `Could not plan the journey: ${e.message}`;
+        return;
+      }
+      if (seq !== routeSeq) return;
+      routeJourneys = data.journeys || [];
+      routeOpen = 0;
+      const notes = [];
+      if (onemapMissing && route.planner === "own") notes.push("OneMap planning is not set up on this server, so this is our planner.");
+      if (data.walkWidened) notes.push(`Nothing runs within ${route.walk} m, so these allow up to ${distanceText(data.walkWidened)} on foot.`);
+      if (!routeJourneys.length) notes.push("No journeys found. Try a longer walk, or the other planner.");
+      else notes.push(route.planner === "own" ? "Estimated times, from distances and LTA's bus frequencies." : "Times from OneMap's timetable, leaving now.");
+      $("route-status").textContent = notes.join(" ");
+      renderJourneys();
+    }
+
+    function legChip(l) {
+      if (l.mode === "bus") return `<span class="chip bus">${esc(l.route)}${l.also && l.also.length ? "+" : ""}</span>`;
+      if (l.mode === "rail") return `<span class="chip rail" style="background:${lineColour(l.route)}" title="${esc(lineName(l.route))}">${esc(l.route)}</span>`;
+      return `<span class="chip walk" title="Walk">🚶${l.duration >= 120 ? ` ${Math.round(l.duration / 60)}` : ""}</span>`;
+    }
+    function endName(l, which, i, legs) {
+      if (which === "from" && i === 0 && routeEnds.from) return routeEnds.from.name;
+      if (which === "to" && i === legs.length - 1 && routeEnds.to) return routeEnds.to.name;
+      const p = l[which];
+      return tidy(p.name) + (p.code && /^\d{5}$/.test(p.code) ? ` (${p.code})` : "");
+    }
+    function stepHtml(l, i, legs) {
+      const to = esc(endName(l, "to", i, legs));
+      if (l.mode === "walk") {
+        const between = i > 0 && i < legs.length - 1 && l.distance < 30 && legs[i - 1].mode === "rail" && legs[i + 1].mode === "rail";
+        const text = between ? `Change to the ${esc(lineName(legs[i + 1].route))}` : `Walk ${distanceText(l.distance)} to ${to}`;
+        return `<li class="walk"><span class="bar"></span><div>${text}<div class="sub">${minutes(l.duration)}</div></div></li>`;
+      }
+      const colour = l.mode === "rail" ? lineColour(l.route) : "var(--svc-load)";
+      const name = l.mode === "rail" ? `<b>${esc(lineName(l.route))}</b> from` : "from";
+      const also = l.also && l.also.length ? `<div class="also">or ${l.also.map(esc).join(", ")}</div>` : "";
+      const wait = l.wait >= 60 ? ` · ${route.planner === "own" ? "about " : ""}${minutes(l.wait)} wait` : "";
+      const next = l.mode === "bus" && l.from.code ? `<div class="next-bus" data-next="${esc(l.from.code)}" data-services="${esc([l.route, ...(l.also || [])].join(" "))}"></div>` : "";
+      return `<li><span class="bar" style="background:${colour}"></span><div>${legChip({ ...l, also: [] })}${name} ${esc(endName(l, "from", i, legs))}
+        ${also}<div>to ${to}</div><div class="sub">${l.stops} stop${l.stops === 1 ? "" : "s"} · ${minutes(l.duration)}${wait}</div>${next}</div></li>`;
+    }
+    function renderJourneys() {
+      $("route-results").innerHTML = routeJourneys.map((j, i) => {
+        const facts = [j.transfers ? `${j.transfers} change${j.transfers === 1 ? "" : "s"}` : j.legs.some((l) => l.mode !== "walk") ? "No changes" : "Walk all the way",
+          j.walk ? `walk ${distanceText(j.walk)}` : "", j.fare ? `$${esc(j.fare)}` : ""].filter(Boolean).join(" · ");
+        const strip = j.legs.filter((l, k) => l.mode !== "walk" || l.duration >= 60 || k === 0).map(legChip).join('<span class="sep">›</span>');
+        return `<div class="journey${i === routeOpen ? " open" : ""}" data-journey="${i}">
+          <div class="journey-head"><b>${minutes(j.duration)}</b><span class="sub">${facts}</span></div>
+          <div class="strip">${strip}</div>
+          ${i === routeOpen ? `<ul class="steps">${j.legs.map(stepHtml).join("")}</ul>` : ""}</div>`;
+      }).join("");
+      drawJourney();
+      nextBuses();
+    }
+
+    // Live arrivals for the buses of the open journey, one stop at a time (the API is throttled)
+    async function nextBuses() {
+      const seq = routeSeq;
+      for (const el of document.querySelectorAll("#route-results [data-next]")) {
+        try {
+          const wanted = el.dataset.services.split(" ");
+          const services = ((await api(`/arrival?busStopCode=${encodeURIComponent(el.dataset.next)}`)).Services || [])
+            .filter((v) => wanted.includes(v.ServiceNo) && v.NextBus && v.NextBus.EstimatedArrival);
+          if (seq !== routeSeq) return;
+          const soon = services.flatMap((v) => [v.NextBus, v.NextBus2, v.NextBus3].filter((b) => b && b.EstimatedArrival)
+            .map((b) => ({ svc: v.ServiceNo, mins: minutesTo(b.EstimatedArrival) }))).filter((b) => b.mins > -1).sort((a, b) => a.mins - b.mins).slice(0, 3);
+          el.textContent = soon.length ? `Next: ${soon.map((b) => `${wanted.length > 1 ? `${b.svc} ` : ""}${b.mins < 1 ? "Arr" : `${b.mins} min`}`).join(" · ")}` : "No live arrivals now";
+        } catch (e) { /* arrivals are extra */ }
+      }
+    }
+
+    async function drawJourney() {
+      const j = routeJourneys[routeOpen];
+      $("route-map").hidden = !j;
+      if (!j) return;
+      try { await loadLeaflet(); } catch (e) { return; }
+      if (!routeMap) {
+        routeMap = L.map("route-map").setView([1.3521, 103.8198], 12);
+        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&copy; OpenStreetMap contributors, LTA, OneMap" }).addTo(routeMap);
+      }
+      routeMap.invalidateSize();
+      if (routeLayer) routeLayer.remove();
+      routeLayer = L.layerGroup().addTo(routeMap);
+      const points = [];
+      j.legs.forEach((l) => {
+        const path = l.path && l.path.length > 1 ? l.path : [[l.from.lat, l.from.lon], [l.to.lat, l.to.lon]].filter((p) => p[0] != null);
+        if (path.length < 2) return;
+        points.push(...path);
+        const style = l.mode === "walk" ? { color: "#6b7280", weight: 4, dashArray: "2 8", lineCap: "round" }
+          : { color: l.mode === "rail" ? lineColour(l.route) : "#047857", weight: 6, opacity: 0.9 };
+        L.polyline(path, { ...style, interactive: false }).addTo(routeLayer);
+        if (l.mode !== "walk") [path[0], path[path.length - 1]].forEach((p) =>
+          L.circleMarker(p, { radius: 5, color: style.color, weight: 3, fillColor: "#fff", fillOpacity: 1, interactive: false }).addTo(routeLayer));
+      });
+      [["from", "#16a34a"], ["to", "#dc2626"]].forEach(([end, colour]) => {
+        const p = routeEnds[end];
+        if (!p) return;
+        points.push([p.lat, p.lon]);
+        L.marker([p.lat, p.lon], { zIndexOffset: 1000, title: p.name, icon: L.divIcon({ className: "pin", iconSize: [14, 14], html: `<div class="end-pin" style="background:${colour}"></div>` }) }).addTo(routeLayer);
+      });
+      if (points.length) routeMap.fitBounds(L.latLngBounds(points), { padding: [25, 25], maxZoom: 17 });
+    }
+
+    ["from", "to"].forEach((end) => {
+      const input = $(`route-${end}`);
+      input.addEventListener("focus", () => { input.select(); suggest(end); });
+      input.addEventListener("input", () => { routeEnds[end] = null; suggest(end); });
+      input.addEventListener("keydown", (e) => { if (e.key === "Enter" && routeChoices.length) { e.preventDefault(); choose(routeChoices.findIndex((c) => !c.here) >= 0 ? routeChoices.findIndex((c) => !c.here) : 0); } });
+      input.addEventListener("blur", () => setTimeout(() => {
+        if (routeField !== end || document.activeElement === input) return;
+        routeField = null;
+        $("route-suggest").innerHTML = "";
+        if (routeEnds[end]) input.value = routeEnds[end].name;
+      }, 250));
+    });
+    $("route-suggest").addEventListener("mousedown", (e) => e.preventDefault());     // keep the box focused while choosing
+    $("route-suggest").addEventListener("click", (e) => { const b = e.target.closest("[data-choice]"); if (b) choose(Number(b.dataset.choice)); });
+    $("route-me").addEventListener("click", () => { routeField = "from"; routeChoices = [{ here: true }]; choose(0); });
+    $("route-swap").addEventListener("click", () => {
+      [routeEnds.from, routeEnds.to] = [routeEnds.to, routeEnds.from];
+      ["from", "to"].forEach((end) => ($(`route-${end}`).value = routeEnds[end] ? routeEnds[end].name : ""));
+      planRoute();
+    });
+    document.querySelectorAll("[data-planner]").forEach((b) => b.addEventListener("click", () => {
+      if (route.planner === b.dataset.planner) return;
+      route.planner = b.dataset.planner;
+      onemapMissing = false;
+      saveRoute();
+      planRoute();
+    }));
+    $("route-options-toggle").addEventListener("click", () => {
+      $("route-options").hidden = !$("route-options").hidden;
+      $("route-options-toggle").setAttribute("aria-expanded", String(!$("route-options").hidden));
+    });
+    $("route-mode").addEventListener("change", (e) => { route.mode = e.target.value; saveRoute(); planRoute(); });
+    $("route-walk").addEventListener("change", (e) => { route.walk = e.target.value; saveRoute(); planRoute(); });
+    $("route-transfer").addEventListener("input", (e) => ($("route-transfer-out").textContent = `${e.target.value} min`));
+    $("route-transfer").addEventListener("change", (e) => { route.transfer = Number(e.target.value); saveRoute(); planRoute(); });
+    $("route-results").addEventListener("click", (e) => {
+      const card = e.target.closest("[data-journey]");
+      if (!card || Number(card.dataset.journey) === routeOpen) return;
+      routeOpen = Number(card.dataset.journey);
+      renderJourneys();
+    });
+
     // ---- tabs and search
     function showPanel(name) {
-      ["search", "favorites", "nearby", "map", "mrt"].forEach((p) => ($(`panel-${p}`).hidden = p !== name));
+      ["search", "favorites", "nearby", "map", "mrt", "route"].forEach((p) => ($(`panel-${p}`).hidden = p !== name));
       document.body.classList.toggle("wide", name === "mrt");        // on a large screen the MRT map gets more room
       if (name === "mrt" && mrtMap) setTimeout(() => mrtMap.invalidateSize(), 50);
     }
@@ -905,9 +1243,10 @@
       document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
       showPanel(name);
       render();
-      if (name !== "favorites" && name !== "mrt" && !nearbyStops.length) findNearby();
+      if (name !== "favorites" && name !== "mrt" && name !== "route" && !nearbyStops.length) findNearby();
       if (name === "map") showMap();
       if (name === "mrt") showMrt();
+      if (name === "route") showRoute();
     }
     document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
 
@@ -916,7 +1255,7 @@
       clearTimeout(searchTimer);
       const seq = ++searchSeq;
       clearSearch();
-      if (q.length < 2) { showPanel(tab); render(); if (tab === "map") showMap(); if (tab === "mrt") showMrt(); return; }
+      if (q.length < 2) { showPanel(tab); render(); if (tab === "map") showMap(); if (tab === "mrt") showMrt(); if (tab === "route") showRoute(); return; }
       showPanel("search");
       render();   // station matches need no request, so show them at once
       searchTimer = setTimeout(async () => {

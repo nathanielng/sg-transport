@@ -29,6 +29,7 @@ Singapore bus stops, live bus arrivals, MRT and LRT stations and service alerts,
 - In a **Map** popup, tap a bus to see where it is right now
 - **First and last bus** under a stop's arrivals lists each service's times for weekdays, Saturdays and Sundays
 - **MRT** tab: a map of every MRT and LRT line in its official colour, with stations. Tap a station for its codes and the bus stops near it; tap a line in the key to pick it out, and a **Show crowd levels** button colours its stations by how busy they are now. Zoom in far enough and a **Show exits** button lists the station exits (A, B, C and so on), each with its own bus stops nearby
+- **Route** tab: journeys between two stops, stations, postal codes, places or your location, by bus, MRT and LRT or a mix. See [Journey planning](#journey-planning). A **Route here** button in map popups starts one
 - A warning button appears in the header when LTA has train or bus notices, and turns red during a train disruption
 - Favorites and the light/dark theme stay in the browser's `localStorage`
 - Has an iPhone home screen icon
@@ -59,8 +60,27 @@ CloudFront adds the API key on the server side, so the browser never sees it and
 | `GET /arrival?busStopCode=` | Live arrivals |
 | `GET /places?q=` | Up to 3 places matching a postal code or address (OneMap) |
 | `GET /search?q=` | Up to 30 stops matching road name, description or code |
+| `GET /route?from=lat,lon&to=lat,lon` | Up to 3 journeys. Also takes `planner` (`onemap` or `own`, default `own`), `mode` (`both`, `bus` or `rail`), `walk` (metres, 100 to 1500, default 600) and, for `own`, `transfer` (minutes each change costs, 0 to 30, default 5) |
 
-The Lambda caches the full stop list in `/tmp` for 24 hours. The first call after a deploy or a long idle period can exceed the 15 s timeout and return 502; retrying works.
+The Lambda caches the stop list, bus routes and bus services in `/tmp` for 24 hours. The first call after a deploy or a long idle period fetches them all and can take over 15 s; if it times out with a 502, retrying works.
+
+### Journey planning
+
+The **Route** tab has a toggle between two planners. Both give the same kind of answer: up to three journeys, each made of walks, bus rides and train rides, drawn on a map. Bus legs show live arrivals at the stop where you board.
+
+| | **OneMap** | **Our planner** |
+|---|---|---|
+| Source | OneMap's public transport planner | LTA bus routes and frequencies, and the MRT and LRT lines in the page |
+| Times | From the timetables, for leaving now | Estimates: distances, average speeds and half the gap between buses |
+| Fares | Yes | No |
+| Needs | A OneMap login, as for [place search](#place-search) | Nothing extra |
+| Options | Travel by, walk up to | Travel by, walk up to, and how much each change costs |
+
+If OneMap is not set up, the page switches to our planner and says so.
+
+Our planner (`own_route` in `build/app.py`) builds a graph once a day. It has a node for every bus stop and station, and one for being on each bus or train at each stop. A search finds the quickest journey, adding the change cost each time you board. It then finds two more, each time leaving out the previous journey's longest ride. Walks link stops and stations up to 400 m apart; a walk to a station is measured to its nearest exit. Buses that run between the same two stops are shown as one leg ("174, or 77, 174e"), with the shorter wait of having several to choose from. Bus services that only run at other times of day, such as peak-hour services, are left out. The speeds, waits and walking limits are constants at the top of that section, for tuning.
+
+The MRT and LRT data comes from the page: `build/build.py` writes it into the Lambda code, and `local_server.py` reads it from the page.
 
 ### Files
 
@@ -72,7 +92,7 @@ The Lambda caches the full stop list in `/tmp` for 24 hours. The first call afte
 | `build/keyfn.py` | Custom resource: creates or reads the API key in Parameter Store |
 | `build/pagefn.py` | Custom resource: uploads the page and icon to S3 |
 | `build/template.tpl.yaml` | Template source, with placeholders |
-| `build/build.py` | Inlines the code, page and icon into the template |
+| `build/build.py` | Inlines the code, page and icon into the template, and the page's MRT and LRT data into the API code |
 | `build/lines.py` | Refreshes the MRT and LRT line data in the page from the LTA train timetable |
 | `build/stations.py` | Refreshes the MRT and LRT station list and exits in the page from data.gov.sg |
 | `build/apple-touch-icon.png`, `build/icon.svg` | Home screen icon and its source |
@@ -112,7 +132,7 @@ Open the address in the `AppUrl` output.
 | `ExistingKeyParameterName` | Creates `/bus-stop-finder/<stack>/api-key` with a random value | Reads that SecureString |
 | `DeployPage` | `true`: uploads the page | `false`: skips the upload |
 | `RotationNonce` | `1` | Change it to rotate the API key |
-| `OneMapParameterPrefix` | Place search is off | Turns it on, using the login in `<prefix>-email` and `<prefix>-password` |
+| `OneMapParameterPrefix` | Place search and OneMap journey planning are off | Turns it on, using the login in `<prefix>-email` and `<prefix>-password` |
 
 The stack owns `bus/index.html` and the icon in the bucket, so deleting the stack deletes them.
 
@@ -141,6 +161,8 @@ Parameter values are stored in the pipeline stack, so redeploying `pipeline.yaml
 Anyone who can push to `main` can deploy to your AWS account, so protect the GitHub account with two-factor authentication.
 
 ### Place search
+
+This login also turns on OneMap journey planning.
 
 1. Register a free [OneMap account](https://www.onemap.gov.sg/apidocs/register).
 2. In Parameter Store, create two SecureStrings: `/bus-stop-finder/onemap-email` and `/bus-stop-finder/onemap-password`.
@@ -190,6 +212,6 @@ This project is licensed under the MIT License.
 - Data provided by [LTA DataMall](https://datamall.lta.gov.sg/)
 - MRT and LRT lines from the LTA DataMall train timetable (GTFS Schedule)
 - MRT and LRT station locations and exits from [LTA MRT Station Exit](https://data.gov.sg/datasets/d_b39d3a0871985372d7e1637193335da5/view) on data.gov.sg, under the [Singapore Open Data Licence](https://data.gov.sg/open-data-licence)
-- Address search by [OneMap](https://www.onemap.gov.sg/), Singapore Land Authority
+- Address search and the OneMap journey planner by [OneMap](https://www.onemap.gov.sg/), Singapore Land Authority
 - Maps © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, shown with [Leaflet](https://leafletjs.com/)
 - Built with Python and the LTA DataMall API
