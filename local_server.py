@@ -6,7 +6,7 @@ Serves bus-index.html and answers /api/* with the same code the Lambda runs (bui
 Needs only Python 3. Keys come from the environment or from .env:
 
     LTA_API_KEY       required
-    ONEMAP_EMAIL      optional, with ONEMAP_PASSWORD: postal code and address search
+    ONEMAP_EMAIL      optional, with ONEMAP_PASSWORD: postal code and address search, OneMap journey planning
 
 Usage:  python3 local_server.py [--port 8000]
 """
@@ -47,7 +47,10 @@ def load_app():
     sys.path.insert(0, str(ROOT / "build"))
     import app
 
-    app.CACHE = str(Path(tempfile.gettempdir()) / "bus-stop-finder-stops.json")
+    temp = Path(tempfile.gettempdir())
+    app.CACHE = str(temp / "bus-stop-finder-stops.json")
+    app.ROUTES_CACHE = str(temp / "bus-stop-finder-routes.json")
+    app.SERVICES_CACHE = str(temp / "bus-stop-finder-services.json")
     # On AWS the OneMap login comes from Parameter Store; here it comes from the environment.
     app.onemap_login = lambda: {"email": os.environ["ONEMAP_EMAIL"], "password": os.environ["ONEMAP_PASSWORD"]}
     return app, has_onemap
@@ -90,7 +93,7 @@ def main():
     server = http.server.ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(app))
     print(f"Singapore Bus & Train: http://localhost:{args.port}  (Ctrl+C to stop)")
     if not has_onemap:
-        print("Postal code and address search is off. Set ONEMAP_EMAIL and ONEMAP_PASSWORD to turn it on.")
+        print("Postal code and address search and OneMap journey planning are off. Set ONEMAP_EMAIL and ONEMAP_PASSWORD to turn them on.")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

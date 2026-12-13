@@ -21,8 +21,8 @@ Parameters:
     Default: ""
     AllowedPattern: "^$|^/.+"
     Description: >-
-      For postal code and address search: Parameter Store prefix of a OneMap login, stored as SecureStrings
-      <prefix>-email and <prefix>-password (aws/ssm key). Empty = place search is off.
+      For postal code and address search and OneMap journey planning: Parameter Store prefix of a OneMap login,
+      stored as SecureStrings <prefix>-email and <prefix>-password (aws/ssm key). Empty = both are off.
   LtaApiKey:
     Type: String
     NoEcho: true
@@ -151,8 +151,8 @@ Resources:
       Description: Singapore Bus & Train - proxies LTA DataMall and OneMap
       Runtime: python3.12
       Handler: index.lambda_handler
-      MemorySize: 256
-      Timeout: 15
+      MemorySize: 512
+      Timeout: 25
       Role: !GetAtt ApiFunctionRole.Arn
       Environment:
         Variables:
@@ -233,6 +233,14 @@ Resources:
                 httpMethod: POST
                 uri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ApiFunction.Arn}/invocations"
           /places:
+            get:
+              security: [{ api_key: [] }]
+              responses: {}
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ApiFunction.Arn}/invocations"
+          /route:
             get:
               security: [{ api_key: [] }]
               responses: {}
