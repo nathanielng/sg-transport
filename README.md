@@ -78,7 +78,22 @@ The **Route** tab has a toggle between two planners. Both give the same kind of 
 
 If OneMap is not set up, the page switches to our planner and says so.
 
-Our planner (`own_route` in `build/app.py`) builds a graph once a day. It has a node for every bus stop and station, and one for being on each bus or train at each stop. A search finds the quickest journey, adding the change cost each time you board. It then finds two more, each time leaving out the previous journey's longest ride. Walks link stops and stations up to 400 m apart; a walk to a station is measured to its nearest exit. Buses that run between the same two stops are shown as one leg ("174, or 77, 174e"), with the shorter wait of having several to choose from. Bus services that only run at other times of day, such as peak-hour services, are left out. The speeds, waits and walking limits are constants at the top of that section, for tuning.
+Our planner (`plan_own` in `build/app.py`) uses RAPTOR, a standard public transport routing method (Delling, Pajor and Werneck, 2012), with average waits in place of a timetable. Each round scans whole bus services stop by stop, and searches each MRT and LRT line (a small graph, so branches and loops work). Round *k* gives the quickest journey with *k* rides, so one search gives the quickest journey for each number of changes, up to seven. The change cost then ranks those journeys; it is not part of the search. If that gives fewer than three journeys, it searches again without the best journey's longest ride.
+
+- Walks link stops and stations up to 400 m apart, and come only between two rides; a walk to a station is measured to its nearest exit.
+- Buses that run between the same two stops are shown as one leg ("174, or 77, 174e"), with the shorter wait of having several to choose from.
+- Bus services that only run at other times of day, such as peak-hour services, are left out.
+- The speeds, waits and walking limits are constants at the top of that section, for tuning.
+
+On a made-up bus network the size of Singapore's (5,200 stops, 600 services), with the real MRT and LRT lines, 40 trips of 4 to 28 km took on one CPU core:
+
+| Travel by | median | 90th percentile | slowest |
+|---|---|---|---|
+| Bus and train | 69 ms | 180 ms | 219 ms |
+| Bus only | 60 ms | 88 ms | 104 ms |
+| Train only | 1 ms | 4 ms | 5 ms |
+
+The graph takes about 0.3 s to build, once a day. The Lambda has 1,769 MB of memory, which is what gives it a whole CPU core; with less, Lambda gives it a share of one and the planner slows down to match.
 
 The MRT and LRT data comes from the page: `build/build.py` writes it into the Lambda code, and `local_server.py` reads it from the page.
 

@@ -420,16 +420,18 @@ network_cache = {"at": 0, "net": None}
 
 
 def network():
- """The graph: a node for each bus stop and station, and one for being on each bus or train at each of its stops.
- Edges are (to, seconds, kind, key): walk (key = metres), board and alight (key = the route), ride."""
+ """What the planner searches, rebuilt once a day:
+ a node for each bus stop and station, with its position and place;
+ bus patterns, one for each service and direction: (key, [stop nodes in order], [seconds between them]);
+ rail lines as small graphs of stations, ridden either way;
+ walks between stops and stations close enough to change between: walks[node] = [(node, seconds, metres)]."""
  if network_cache["net"] and time.time() - network_cache["at"] < TTL:
   return network_cache["net"]
- pos, label, adj = [], [], []
+ pos, label = [], []
 
  def node(at, place):
   pos.append(at)
   label.append(place)
-  adj.append([])
   return len(pos) - 1
 
  stop_node = {}
@@ -449,51 +451,47 @@ def network():
    doors[n] = [(la, lo) for _, la, lo in exits.get(f"{name} {kind[code]}".lower(), [])] or [(lat, lon)]
 
  # buses: one pattern for each service and direction, in stop order
- patterns = {}
- order, serves = {}, {}         # route -> {stop code: [places in its order]}; stop code -> routes calling there
+ rows_by = {}
  for row in bus_route_rows():
   if row["BusStopCode"] in stop_node:
-   patterns.setdefault((row["ServiceNo"], int(row["Direction"])), []).append(row)
- for (service, direction), rows in patterns.items():
+   rows_by.setdefault((row["ServiceNo"], int(row["Direction"])), []).append(row)
+ patterns, routes_at, order = [], {}, []    # routes_at[node] = [(pattern, place in it)]; order[pattern] = {node: [places]}
+ for (service, direction), rows in rows_by.items():
+  if len(rows) < 2:
+   continue
   rows.sort(key=lambda row: int(row["StopSequence"]))
-  key = ("bus", service, direction)
-  last = None
-  for i, row in enumerate(rows):
-   s = stop_node[row["BusStopCode"]]
-   order.setdefault(key, {}).setdefault(row["BusStopCode"], []).append(i)
-   serves.setdefault(row["BusStopCode"], set()).add(key)
-   on = node(pos[s], label[s])
-   if i < len(rows) - 1:
-    adj[s].append((on, 0, "board", key))
-   if i:
-    adj[on].append((s, 0, "alight", key))
-    try:
-     along = float(row["Distance"]) - float(rows[i - 1]["Distance"])
-    except (TypeError, ValueError):
-     along = 0
-    if not 0 < along < 20:          # no usable distance: estimate it from the map
-     along = km(pos[last], pos[on]) * 1.25
-    adj[last].append((on, max(30, along / BUS_KMH * 3600), "ride", key))
-   last = on
+  nodes = [stop_node[row["BusStopCode"]] for row in rows]
+  seconds = []
+  for i in range(1, len(rows)):
+   try:
+    along = float(rows[i]["Distance"]) - float(rows[i - 1]["Distance"])
+   except (TypeError, ValueError):
+    along = 0
+   if not 0 < along < 20:          # no usable distance: estimate it from the map
+    along = km(pos[nodes[i - 1]], pos[nodes[i]]) * 1.25
+   seconds.append(max(30, along / BUS_KMH * 3600))
+  p = len(patterns)
+  patterns.append((("bus", service, direction), nodes, seconds))
+  order.append({})
+  for i, n in enumerate(nodes):
+   routes_at.setdefault(n, []).append((p, i))
+   order[p].setdefault(n, []).append(i)
 
  # trains: lines are drawn as station pairs, ridden either way
+ lines, lines_at = {}, {}
  for line, edges in r["lines"].items():
-  key = ("rail", line)
-  on = {}
-  for c in {c for e in edges for c in e}:
-   s = station_node[c]
-   on[c] = node(pos[s], label[s])
-   adj[s].append((on[c], 0, "board", key))
-   adj[on[c]].append((s, 0, "alight", key))
+  near = lines[line] = {}
   for a, b in edges:
-   seconds = km(pos[on[a]], pos[on[b]]) * 1.1 / RAIL_KMH[kind[a]] * 3600 + RAIL_DWELL
-   adj[on[a]].append((on[b], seconds, "ride", key))
-   adj[on[b]].append((on[a], seconds, "ride", key))
+   s, t = station_node[a], station_node[b]
+   seconds = km(pos[s], pos[t]) * 1.1 / RAIL_KMH[kind[a]] * 3600 + RAIL_DWELL
+   near.setdefault(s, []).append((t, seconds))
+   near.setdefault(t, []).append((s, seconds))
+  for s in near:
+   lines_at.setdefault(s, []).append(line)
 
  # walks between stops and stations close enough to change between
  grid = {}
- places = list(stop_node.values()) + list(station_node.values())
- for n in places:
+ for n in range(len(pos)):
   grid.setdefault((int(pos[n][0] / CELL), int(pos[n][1] / CELL)), []).append(n)
  is_station = set(station_node.values())
 
@@ -505,18 +503,19 @@ def network():
   metres = 1000 * min(km(x, y) for x in ends_a for y in ends_b)
   return walk_seconds(metres) + ACCESS * ((a in is_station) + (b in is_station)), round(metres)
 
+ walks = {}
  for (i, j), here in grid.items():
   near = [m for di in (-1, 0, 1) for dj in (-1, 0, 1) for m in grid.get((i + di, j + dj), [])]
   for a in here:
    for b in near:
     if a < b and km(pos[a], pos[b]) <= LINK_KM:
      seconds, metres = link(a, b)
-     adj[a].append((b, seconds, "walk", metres))
-     adj[b].append((a, seconds, "walk", metres))
+     walks.setdefault(a, []).append((b, seconds, metres))
+     walks.setdefault(b, []).append((a, seconds, metres))
 
  services = {(s["ServiceNo"], int(s["Direction"])): s for s in bus_services()}
- net = {"pos": pos, "label": label, "adj": adj, "grid": grid, "doors": doors, "services": services, "kind": kind,
-        "order": order, "serves": serves}
+ net = {"pos": pos, "label": label, "grid": grid, "doors": doors, "services": services, "patterns": patterns,
+        "routes_at": routes_at, "order": order, "lines": lines, "lines_at": lines_at, "walks": walks}
  network_cache.update(at=time.time(), net=net)
  return net
 
@@ -536,7 +535,7 @@ def nearby_places(net, at, metres):
 
 
 def own_route(a, b, mode, walk, transfer_minutes):
- """Up to three journeys, each by a different main ride. With nothing in reach, the walk is allowed to grow."""
+ """Up to three journeys. With nothing in reach, the walk is allowed to grow."""
  out = plan_own(a, b, mode, walk, transfer_minutes)
  longer = walk
  while not any(any(l["mode"] != "walk" for l in j["legs"]) for j in out["journeys"]) and longer < 1500:
@@ -547,9 +546,17 @@ def own_route(a, b, mode, walk, transfer_minutes):
  return out
 
 
+MAX_RIDES = 8                # at most seven changes
+INF = float("inf")
+NONE = (INF,)
+
+
 def plan_own(a, b, mode, walk, transfer_minutes):
+ """RAPTOR (Delling, Pajor and Werneck, 2012), with average waits in place of a timetable.
+ Round k finds the quickest way to every stop and station using k rides, so one search gives the quickest journey
+ for each number of changes. The change cost then picks between them: it is not part of the search."""
  net = network()
- pos, label, adj = net["pos"], net["label"], net["adj"]
+ pos, label, patterns, walks = net["pos"], net["label"], net["patterns"], net["walks"]
  column = period(datetime.now(SG))
  penalty = transfer_minutes * 60
  waits = {}
@@ -569,133 +576,191 @@ def plan_own(a, b, mode, walk, transfer_minutes):
  start_place = {"name": "Start", "lat": a[0], "lon": a[1], "code": ""}
  end_place = {"name": "End", "lat": b[0], "lon": b[1], "code": ""}
 
- def search(banned):
-  """Dijkstra from the start to the end. Cost is time plus the transfer penalty at each boarding.
-  A state is (node, walked): walked is 1 after a walk, which may not be followed by another walk,
-  so every walk is one stretch, from the start, to the end, or between two rides."""
-  best, came = {}, {}
-  heap = []
+ def raptor(banned):
+  """{rides: (seconds to the end, last stop)} for each number of rides that is quicker than any with fewer.
+  rounds[k] records how each stop was reached in round k, for building the journey afterwards."""
+  best, came_by = {}, {}          # quickest arrival with fewer rides than this round, by ride or on foot; and how
+  best_ride = {}                  # quickest arrival by a ride: only these may walk on, or walk to the end
   for n, (seconds, metres) in start.items():
-   best[n, 1] = seconds
-   came[n, 1] = (None, (n, seconds, "walk", metres))
-   heap.append((seconds, n, 1))
-  heapq.heapify(heap)
-  done_cost, done_at = float("inf"), None
-  while heap:
-   cost, n, walked = heapq.heappop(heap)
-   if cost >= done_cost:
-    break
-   if cost > best.get((n, walked), float("inf")):
-    continue
-   if not walked and n in finish and cost + finish[n][0] < done_cost:
-    done_cost, done_at = cost + finish[n][0], n
-   for edge in adj[n]:
-    to, seconds, kind, key = edge
-    if kind == "walk" and walked:
-     continue
-    if kind == "board":
-     if key[0] not in allowed or key in banned:
-      continue
-     w = wait(key)
+   best[n], came_by[n] = seconds, ("start", 0, n)
+  rounds = [{"start": start}]
+  marked = set(start)
+  target, found = INF, {}
+  for k in range(1, MAX_RIDES + 1):
+   ride = {}                      # node -> (seconds, how) for arrivals by a ride in this round
+
+   def arrive(n, cost, how):
+    if cost < target and cost < best_ride.get(n, INF) and cost < ride.get(n, NONE)[0]:
+     ride[n] = (cost, how)
+
+   # buses: scan each service from the first stop reached last round, carrying the best bus to have boarded so far
+   if "bus" in allowed:
+    first = {}
+    for n in marked:
+     for p, i in net["routes_at"].get(n, ()):
+      if i < first.get(p, INF):
+       first[p] = i
+    for p, i in first.items():
+     key, nodes, seconds = patterns[p]
+     w = None if key in banned else wait(key)
      if w is None:
       continue
-     seconds = w + penalty
-    c = cost + seconds
-    state = (to, int(kind == "walk"))
-    if c < best.get(state, float("inf")):
-     best[state] = c
-     came[state] = ((n, walked), edge)
-     heapq.heappush(heap, (c, to, state[1]))
-  if done_at is None:
-   return None
-  edges, state = [], (done_at, 0)
-  while state is not None:
-   prev, edge = came[state]
-   edges.append(edge)
-   state = prev
-  edges.reverse()
-  return journey(edges, finish[done_at], banned)
+     cost = INF
+     board = None
+     for j in range(i, len(nodes)):
+      n = nodes[j]
+      if board:
+       cost += seconds[j - 1]
+       # arrive(), written out: this loop runs millions of times
+       if cost < target and cost < best_ride.get(n, INF) and cost < ride.get(n, NONE)[0]:
+        ride[n] = (cost, ("bus", p, board[0], j, board[1]))
+      if n in best and best[n] + w < cost and j < len(nodes) - 1:
+       cost, board = best[n] + w, (j, came_by[n])
 
- def journey(edges, last_walk, banned):
-  legs, leg = [], None
+   # trains: each line is a small graph, so search it whole from every station already reached
+   if "rail" in allowed:
+    for line in {line for n in marked for line in net["lines_at"].get(n, ())}:
+     key = ("rail", line)
+     if key in banned:
+      continue
+     near, w = net["lines"][line], wait(key)
+     reached = {n: (best[n] + w, None) for n in near if n in best}     # station -> (seconds, previous station)
+     heap = [(c, n) for n, (c, _) in reached.items()]
+     heapq.heapify(heap)
+     while heap:
+      c, n = heapq.heappop(heap)
+      if c > reached[n][0]:
+       continue
+      for t, s in near[n]:
+       if c + s < reached.get(t, (INF,))[0]:
+        reached[t] = (c + s, n)
+        heapq.heappush(heap, (c + s, t))
+     for n, (c, prev) in reached.items():
+      if prev is not None and c < target and c < best_ride.get(n, INF):
+       path = [n]
+       while reached[path[-1]][1] is not None:
+        path.append(reached[path[-1]][1])
+       path.reverse()
+       arrive(n, c, ("rail", line, path, came_by[path[0]]))
 
-  def walk_leg(to, seconds, metres):
-   nonlocal leg
-   if leg and leg["mode"] == "walk":
-    leg.update(to=to, duration=leg["duration"] + seconds, distance=leg["distance"] + metres)
+   # the end, reached on foot from a stop this round's rides arrived at
+   for n, (c, _) in ride.items():
+    if n in finish and c + finish[n][0] < target:
+     target = c + finish[n][0]
+     found[k] = (target, n)
+   # then walk on to other stops and stations, to change there next round
+   walked = {}
+   for n, (c, _) in ride.items():
+    for t, s, metres in walks.get(n, ()):
+     if c + s < target and c + s < best.get(t, INF) and c + s < walked.get(t, (INF,))[0]:
+      walked[t] = (c + s, ("walk", n, s, metres))
+   rounds.append({"ride": ride, "walk": walked})
+   marked = set()
+   for n, (c, _) in ride.items():
+    best_ride[n] = c
+    if c < best.get(n, INF):
+     best[n], came_by[n] = c, ("ride", k, n)
+     marked.add(n)
+   for n, (c, _) in walked.items():
+    if c < best.get(n, INF):
+     best[n], came_by[n] = c, ("walk", k, n)
+     marked.add(n)
+   if not marked:
+    break
+  return found, rounds
+
+ def journey(k, n, rounds, banned):
+  """The legs of the journey that ends with ride k at stop n, built backwards"""
+  walk_to_end = finish[n]
+  legs = [{"mode": "walk", "route": "", "from": label[n], "to": end_place, "wait": 0, "duration": walk_to_end[0],
+           "distance": walk_to_end[1], "stops": 0, "path": [list(pos[n]), [b[0], b[1]]]}]
+  step = ("ride", k, n)
+  while True:
+   how_kind, k, n = step
+   if how_kind == "start":
+    seconds, metres = start[n]
+    legs.append({"mode": "walk", "route": "", "from": start_place, "to": label[n], "wait": 0, "duration": seconds,
+                 "distance": metres, "stops": 0, "path": [[a[0], a[1]], list(pos[n])]})
+    break
+   if how_kind == "walk":
+    _, (_, frm, seconds, metres) = rounds[k]["walk"][n]
+    legs.append({"mode": "walk", "route": "", "from": label[frm], "to": label[n], "wait": 0, "duration": seconds,
+                 "distance": metres, "stops": 0, "path": [list(pos[frm]), list(pos[n])]})
+    step = ("ride", k, frm)
+    continue
+   _, how = rounds[k]["ride"][n]
+   if how[0] == "bus":
+    _, p, i, j, step = how
+    key, nodes, seconds = patterns[p]
+    stations, duration = nodes[i:j + 1], sum(seconds[i:j])
    else:
-    leg = {"mode": "walk", "route": "", "from": legs[-1]["to"] if legs else start_place, "to": to, "wait": 0,
-           "duration": seconds, "distance": metres, "stops": 0, "path": [[(legs[-1]["to"] if legs else start_place)[k] for k in ("lat", "lon")]]}
-    legs.append(leg)
-   leg["path"].append([to["lat"], to["lon"]])
-
-  for to, seconds, kind, key in edges:
-   if kind == "walk":
-    walk_leg(label[to], seconds, key)
-   elif kind == "board":
-    leg = {"mode": key[0], "route": key[1], "from": label[to], "to": label[to], "wait": wait(key), "duration": 0,
-           "distance": 0, "stops": 0, "path": [[label[to]["lat"], label[to]["lon"]]], "direction": key[2] if key[0] == "bus" else None}
-    legs.append(leg)
-   elif kind == "ride":
-    leg["duration"] += seconds
-    leg["stops"] += 1
-    leg["distance"] += round(1000 * km(leg["path"][-1], pos[to]))
-    leg["path"].append(list(pos[to]))
-    leg["to"] = label[to]
-   elif kind == "alight":
-    leg = None
-  walk_leg(end_place, *last_walk)
-  for l in legs:
-   l["duration"] = round(l["duration"])
-   l["wait"] = round(l["wait"])
-   if l["mode"] == "walk" and l["distance"] < 15 and l["from"] is start_place:
-    l["skip"] = True
-  legs = [l for l in legs if not l.pop("skip", False)]
+    _, line, stations, step = how
+    key, near = ("rail", line), net["lines"][line]
+    duration = sum(next(s for t, s in near[x] if t == y) for x, y in zip(stations, stations[1:]))
+   path = [list(pos[x]) for x in stations]
+   legs.append({"mode": key[0], "route": key[1], "from": label[stations[0]], "to": label[stations[-1]], "wait": wait(key),
+                "duration": duration, "distance": round(1000 * sum(km(x, y) for x, y in zip(path, path[1:]))),
+                "stops": len(stations) - 1, "path": path, "keys": [key], "board": stations[0], "alight": stations[-1]})
+  legs.reverse()
+  legs = [l for l in legs if not (l["mode"] == "walk" and l["distance"] < 15 and l["from"] is start_place)]
   for l in legs:
    if l["mode"] == "bus":
     # other buses from this stop that also reach the stop where this ride ends: any of them will do
-    a, b = l["from"]["code"], l["to"]["code"]
-    same = sorted((k for k in net["serves"].get(a, ()) if k[1] != l["route"] and k not in banned and wait(k) is not None
-                   and any(j > i for i in net["order"][k][a] for j in net["order"][k].get(b, []))),
-                  key=lambda k: (len(k[1]), k[1]))
-    l["also"] = [k[1] for k in same]
-    l["keys"] = [("bus", l["route"], l["direction"])] + same
+    own = l["keys"][0]
+    same = []
+    for p, i in net["routes_at"].get(l["board"], ()):
+     key = patterns[p][0]
+     if key[1] != own[1] and key not in banned and key not in same and wait(key) is not None \
+        and any(j > i for j in net["order"][p].get(l["alight"], ())):
+      same.append(key)
+    same.sort(key=lambda key: (len(key[1]), key[1]))
+    l["also"] = [key[1] for key in same]
+    l["keys"] += same
     # buses arrive independently, so with several to choose from the wait is shorter
-    l["wait"] = round(max(60, 30 / sum(1 / headway(net["services"].get(k[1:]), column) for k in l["keys"])))
+    l["wait"] = max(60, 30 / sum(1 / headway(net["services"].get(key[1:]), column) for key in l["keys"]))
+  for l in legs:
+   l["duration"], l["wait"] = round(l["duration"]), round(l["wait"])
   rides = [l for l in legs if l["mode"] != "walk"]
   return {"duration": sum(l["duration"] + l["wait"] for l in legs), "walk": sum(l["distance"] for l in legs if l["mode"] == "walk"),
           "transfers": max(0, len(rides) - 1), "fare": None, "legs": legs}
 
- journeys, banned, seen = [], set(), set()
- for _ in range(4):
-  j = search(banned)
-  if not j:
+ score = lambda j: j["duration"] + penalty * j["transfers"]
+ journeys, seen, banned = [], set(), set()
+ for _ in range(3):
+  found, rounds = raptor(banned)
+  if not found:
    break
-  rides = [l for l in j["legs"] if l["mode"] != "walk"]
-  sign = tuple((l["mode"], frozenset([l["route"]] + l.get("also", []))) for l in rides)
-  if sign not in seen and (not journeys or j["duration"] <= journeys[0]["duration"] * 1.5 + 600):
-   seen.add(sign)
-   journeys.append(j)
-  if not rides or len(journeys) == 3:
+  for k, (total, n) in found.items():
+   j = journey(k, n, rounds, banned)
+   sign = tuple((l["mode"], frozenset([l["route"]] + l.get("also", []))) for l in j["legs"] if l["mode"] != "walk")
+   if sign not in seen:
+    seen.add(sign)
+    journeys.append(j)
+  if len(journeys) >= 3:
    break
-  # next time, leave out this journey's longest ride (and the buses that could stand in for it) to find a different way
-  main = max(rides, key=lambda l: l["duration"])
-  banned.update(main["keys"] if main["mode"] == "bus" else [("rail", main["route"])])
+  # for more choice, search again without the best journey's longest ride (and the buses that could stand in for it)
+  main = max((l for l in min(journeys, key=score)["legs"] if l["mode"] != "walk"), key=lambda l: l["duration"])
+  if all(key in banned for key in main["keys"]):
+   break
+  banned.update(main["keys"])
+ journeys.sort(key=score)
+ if journeys:
+  best = score(journeys[0])
+  journeys = [j for j in journeys if score(j) <= best * 1.5 + 600][:3]
  # walking all the way is a journey too, when it is short
  direct = 1000 * km(a, b)
- if direct <= max(walk, 1000) and not any(not any(l["mode"] != "walk" for l in j["legs"]) for j in journeys):
+ if direct <= max(walk, 1000):
   seconds = round(walk_seconds(direct))
   # a ride that is no quicker than walking is not worth offering
   journeys = [j for j in journeys if j["duration"] < seconds]
   journeys.append({"duration": seconds, "walk": round(direct), "transfers": 0, "fare": None, "legs": [
    {"mode": "walk", "route": "", "from": start_place, "to": end_place, "wait": 0, "duration": seconds,
     "distance": round(direct), "stops": 0, "path": [list(a), list(b)]}]})
- # best first, by the same measure the search used: time, plus the transfer penalty for each change
- journeys.sort(key=lambda j: j["duration"] + penalty * j["transfers"])
+  journeys.sort(key=score)
  for j in journeys:
   for l in j["legs"]:
-   l.pop("direction", None)
-   l.pop("keys", None)
+   for k in ("keys", "board", "alight"):
+    l.pop(k, None)
  return {"planner": "own", "journeys": journeys}
 
 

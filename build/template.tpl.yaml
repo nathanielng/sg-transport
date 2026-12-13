@@ -151,7 +151,7 @@ Resources:
       Description: Singapore Bus & Train - proxies LTA DataMall and OneMap
       Runtime: python3.12
       Handler: index.lambda_handler
-      MemorySize: 512
+      MemorySize: 1769           # a full vCPU: the journey planner is CPU-bound
       Timeout: 25
       Role: !GetAtt ApiFunctionRole.Arn
       Environment:
