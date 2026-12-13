@@ -78,7 +78,33 @@ The **Route** tab has a toggle between two planners. Both give the same kind of 
 
 If OneMap is not set up, the page switches to our planner and says so.
 
-Our planner (`own_route` in `build/app.py`) builds a graph once a day. It has a node for every bus stop and station, and one for being on each bus or train at each stop. A search finds the quickest journey, adding the change cost each time you board. It then finds two more, each time leaving out the previous journey's longest ride. Walks link stops and stations up to 400 m apart; a walk to a station is measured to its nearest exit. Buses that run between the same two stops are shown as one leg ("174, or 77, 174e"), with the shorter wait of having several to choose from. Bus services that only run at other times of day, such as peak-hour services, are left out. The speeds, waits and walking limits are constants at the top of that section, for tuning.
+Our planner (`plan_own` in `build/app.py`) uses RAPTOR, a standard public transport routing method (Delling, Pajor and Werneck, 2012), with average waits in place of a timetable. Each round scans whole bus services stop by stop, and searches each MRT and LRT line (a small graph, so branches and loops work). Round *k* gives the quickest journey with *k* rides, so one search gives the quickest journey for each number of changes, up to seven. The change cost then ranks those journeys; it is not part of the search. If that gives fewer than three journeys, it searches again without the best journey's longest ride.
+
+- Walks link stops and stations up to 400 m apart, and come only between two rides; a walk to a station is measured to its nearest exit.
+- Buses that run between the same two stops are shown as one leg ("174, or 77, 174e"), with the shorter wait of having several to choose from.
+- Bus services that only run at other times of day, such as peak-hour services, are left out.
+- The speeds, waits and walking limits are constants at the top of that section, for tuning.
+
+On a made-up bus network the size of Singapore's (5,200 stops, 600 services), with the real MRT and LRT lines, 40 trips of 4 to 28 km took on one CPU core:
+
+| Travel by | median | 90th percentile | slowest |
+|---|---|---|---|
+| Bus and train | 70 ms | 133 ms | 154 ms |
+| Bus only | 56 ms | 116 ms | 148 ms |
+| Train only | 1 ms | 4 ms | 5 ms |
+
+The graph takes about 0.2 s to build, once a day. The Lambda has 1,769 MB of memory, which is what gives it a whole CPU core; with less, Lambda gives it a share of one and the planner slows down to match.
+
+To measure it yourself, on the made-up network or on LTA's real data:
+
+```bash
+uv pip install python-dotenv               # or: pip install -r requirements.txt
+python3 tools/bench_route.py               # made-up network (tools/synthetic_network.py): no key needed
+python3 tools/bench_route.py --real        # LTA's real data: needs LTA_API_KEY in .env, fetched once a day
+python3 tools/compare_planners.py 1999d86  # against an earlier commit (here, the planner before RAPTOR)
+```
+
+`compare_planners.py` checks both speed and whether the two versions find equally good journeys. Add `--search-only` to compare the searches alone, without the shorter wait given afterwards to legs that several buses make. Against the planner before RAPTOR, the searches agree on all 200 trips and settings tried.
 
 The MRT and LRT data comes from the page: `build/build.py` writes it into the Lambda code, and `local_server.py` reads it from the page.
 
@@ -96,6 +122,9 @@ The MRT and LRT data comes from the page: `build/build.py` writes it into the La
 | `build/lines.py` | Refreshes the MRT and LRT line data in the page from the LTA train timetable |
 | `build/stations.py` | Refreshes the MRT and LRT station list and exits in the page from data.gov.sg |
 | `build/apple-touch-icon.png`, `build/icon.svg` | Home screen icon and its source |
+| `tools/bench_route.py` | Times the journey planner on random trips |
+| `tools/compare_planners.py` | Compares the journey planner with an earlier commit's, for speed and answers |
+| `tools/synthetic_network.py` | A made-up Singapore-sized bus network, for testing without an LTA key |
 | `bus-stop-finder.yaml` | **Generated** app template. Do not edit by hand |
 | `pipeline.yaml` | Deployment pipeline |
 
