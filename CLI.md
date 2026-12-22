@@ -191,7 +191,7 @@ python sg_transport.py --search-road "Toa Payoh"
 ```
 usage: sg_transport.py [-h] [--bus-stop BUS_STOP] [--search-stop SEARCH_STOP]
                           [--search-road SEARCH_ROAD] [--lat LAT] [--lon LON]
-                          [--radius RADIUS] [--no-cache] [--gps]
+                          [--radius RADIUS] [--no-cache] [--gps] [--debug]
 
 Find nearby bus stops in Singapore
 
@@ -209,6 +209,7 @@ optional arguments:
   --no-cache            Force fetch fresh data from API instead of using cache
   --gps                 Use advanced GPS/WiFi triangulation for better location
                         accuracy (requires geocoder library)
+  --debug               Show debug logging
 
 Examples:
   sg_transport.py                           # Use current location (IP-based)
@@ -365,7 +366,7 @@ Total: 12 bus stops found
 
 ## Files Generated
 
-- `data/bus_stops_cache.json`: Cached bus stop data (auto-generated)
+- `data/bus_stops_cache.json`: Cached bus stop data (auto-generated), in the `data/` folder next to `sg_transport.py` wherever you run it from
 - Contains timestamp and all bus stop information
 - Automatically refreshed every 24 hours
 - The `data/` directory is created automatically if it doesn't exist

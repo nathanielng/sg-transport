@@ -15,22 +15,22 @@ Features:
 
 Usage:
     # Check bus arrivals at a specific stop
-    python bus_stop_finder.py --bus-stop 13011
+    python sg_transport.py --bus-stop 13011
     
     # Search for bus stop details
-    python bus_stop_finder.py --search-stop 13011
+    python sg_transport.py --search-stop 13011
     
     # Find stops on a road
-    python bus_stop_finder.py --search-road "Orchard"
+    python sg_transport.py --search-road "Orchard"
     
     # Find nearby stops using current location
-    python bus_stop_finder.py
+    python sg_transport.py
     
     # Find nearby stops with GPS
-    python bus_stop_finder.py --gps --radius 1.0
+    python sg_transport.py --gps --radius 1.0
     
     # Find nearby stops at specific coordinates
-    python bus_stop_finder.py --lat 1.2834 --lon 103.8607
+    python sg_transport.py --lat 1.2834 --lon 103.8607
 
 Requirements:
     - requests: HTTP library for API calls
@@ -51,6 +51,8 @@ import argparse
 import json
 import logging
 import os
+import sys
+
 import requests
 
 from pathlib import Path
@@ -58,30 +60,27 @@ from datetime import datetime, timedelta
 from math import radians, cos, sin, sqrt, atan2
 from dotenv import load_dotenv
 
-# Load environment variables
+# Load environment variables. Importing this module has no other side effects, so its functions can be reused and tested;
+# the key is checked when the tool runs (see main()).
 load_dotenv()
-
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(levelname)s - %(message)s'
-)
-
-# Load and validate API key at startup
 LTA_API_KEY = os.getenv('LTA_API_KEY')
-if not LTA_API_KEY:
-    raise ValueError("LTA_API_KEY not found in environment variables. Please set it in your .env file.")
-else:
-    masked_key = f"{LTA_API_KEY[:4]}...{LTA_API_KEY[-4:]}" if len(LTA_API_KEY) > 8 else "***"
-    logging.info(f"Using API key: {masked_key}")
 
-# Cache configuration
-DATA_DIR = Path("data")
+# Cache configuration: next to this script, so the cache is shared wherever the tool is run from
+DATA_DIR = Path(__file__).resolve().parent / "data"
 CACHE_FILE = DATA_DIR / "bus_stops_cache.json"
 CACHE_EXPIRY_HOURS = 24  # Cache expires after 24 hours
 
-# Ensure data directory exists
-DATA_DIR.mkdir(exist_ok=True)
+LTA_BASE_URL = "https://datamall2.mytransport.sg/ltaodataservice/"
+REQUEST_TIMEOUT = 30  # seconds; without one a stalled connection would hang the tool forever
+DEFAULT_LOCATION = (1.2834, 103.8607)  # Marina Bay Sands, when the location cannot be detected
+
+
+def require_api_key():
+    """Return the LTA key, or exit with a clear message when it is not set."""
+    if not LTA_API_KEY:
+        sys.exit("LTA_API_KEY not found in environment variables. Please set it in your .env file.")
+    logging.info(f"Using API key ending in ...{LTA_API_KEY[-4:]}")
+    return LTA_API_KEY
 
 def haversine_distance(lat1, lon1, lat2, lon2):
     """
@@ -215,8 +214,12 @@ def save_bus_stops_to_cache(bus_stops):
         'bus_stops': bus_stops
     }
     
-    with open(CACHE_FILE, 'w') as f:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    # write a temporary file and swap it in, so an interrupted run never leaves half a cache behind
+    part = CACHE_FILE.with_suffix(".part")
+    with open(part, 'w') as f:
         json.dump(cache_data, f)
+    os.replace(part, CACHE_FILE)
     
     logging.info(f"Saved {len(bus_stops)} bus stops to cache: {CACHE_FILE}")
 
@@ -225,8 +228,8 @@ def fetch_all_bus_stops_from_api():
     Fetch all bus stops from LTA DataMall API.
     API returns paginated results with $skip parameter.
     """
-    url = "https://datamall2.mytransport.sg/ltaodataservice/BusStops"
-    headers = {"accountKey": LTA_API_KEY}
+    url = LTA_BASE_URL + "BusStops"
+    headers = {"AccountKey": LTA_API_KEY}
     
     all_stops = []
     skip = 0
@@ -235,7 +238,7 @@ def fetch_all_bus_stops_from_api():
     
     while True:
         params = {"$skip": skip}
-        response = requests.get(url, headers=headers, params=params)
+        response = requests.get(url, headers=headers, params=params, timeout=REQUEST_TIMEOUT)
         response.raise_for_status()
         
         data = response.json()
@@ -284,7 +287,7 @@ def get_bus_arrival(bus_stop_code, service_no=None):
     Returns:
         Dictionary containing bus arrival data, or None if error
     """
-    url = "https://datamall2.mytransport.sg/ltaodataservice/v3/BusArrival"
+    url = LTA_BASE_URL + "v3/BusArrival"
     
     headers = {"AccountKey": LTA_API_KEY}
     params = {"BusStopCode": bus_stop_code}
@@ -292,7 +295,7 @@ def get_bus_arrival(bus_stop_code, service_no=None):
         params["ServiceNo"] = service_no
     
     try:
-        response = requests.get(url, headers=headers, params=params, timeout=10)
+        response = requests.get(url, headers=headers, params=params, timeout=REQUEST_TIMEOUT)
         response.raise_for_status()
         data = response.json()
         logging.debug(f"Bus arrival data retrieved for stop {bus_stop_code}")
@@ -541,16 +544,16 @@ def display_bus_arrivals(bus_stop_code, arrival_data):
         bus_no = service.get('ServiceNo', 'N/A')
         
         # Next bus
-        next_bus = service.get('NextBus', {})
+        next_bus = service.get('NextBus') or {}
         next_arrival = format_arrival_time(next_bus.get('EstimatedArrival'))
         next_load = get_load_indicator(next_bus.get('Load'))
         
         # Second bus
-        next_bus_2 = service.get('NextBus2', {})
+        next_bus_2 = service.get('NextBus2') or {}
         arrival_2 = format_arrival_time(next_bus_2.get('EstimatedArrival'))
         
         # Third bus
-        next_bus_3 = service.get('NextBus3', {})
+        next_bus_3 = service.get('NextBus3') or {}
         arrival_3 = format_arrival_time(next_bus_3.get('EstimatedArrival'))
         
         print(f"{bus_no:<8} {next_arrival:<12} {next_load:<18} {arrival_2:<12} {arrival_3:<12}")
@@ -560,9 +563,9 @@ def display_bus_arrivals(bus_stop_code, arrival_data):
     print("Legend: 🟢 Seats Available | 🟡 Standing Available | 🔴 Limited Standing\n")
 
 
-def parse_arguments():
+def parse_arguments(argv=None):
     """
-    Parse command line arguments.
+    Parse command line arguments (argv defaults to sys.argv[1:]).
     """
     parser = argparse.ArgumentParser(
         description='Find nearby bus stops in Singapore',
@@ -629,83 +632,69 @@ Examples:
         help='Use advanced GPS/WiFi triangulation for better location accuracy (requires geocoder library)'
     )
     
-    return parser.parse_args()
+    parser.add_argument('--debug', action='store_true', help='Show debug logging')
 
-if __name__ == "__main__":
+    args = parser.parse_args(argv)
+    if (args.lat is None) != (args.lon is None):
+        parser.error("--lat and --lon must be given together")
+    if args.radius <= 0:
+        parser.error("--radius must be greater than 0")
+    return args
+
+
+def detect_location(use_gps=False):
+    """The user's location from GPS/WiFi or IP geolocation, or DEFAULT_LOCATION when neither works."""
+    location = None
+    if use_gps:
+        location = get_gps_location()
+        if not location:
+            logging.info("GPS detection failed, falling back to IP geolocation...")
+    location = location or get_current_location()
+    if not location:
+        logging.info("Using default location: Marina Bay Sands")
+        location = DEFAULT_LOCATION
+    return location
+
+
+def main(argv=None):
+    """Run the command-line tool. Returns the exit code."""
+    args = parse_arguments(argv)
+    logging.basicConfig(
+        level=logging.DEBUG if args.debug else logging.INFO,
+        format='%(asctime)s - %(levelname)s - %(message)s'
+    )
     logging.info("Starting nearby bus stops finder...")
-    
+    require_api_key()
+    use_cache = not args.no_cache
+
     try:
-        # Parse command line arguments
-        args = parse_arguments()
-        use_cache = not args.no_cache
-        
         # Handle search operations first
         if args.search_stop:
-            # Search for bus stop details by code
             logging.info(f"Searching for bus stop: {args.search_stop}")
-            bus_stop = get_bus_stop_by_code(args.search_stop, use_cache=use_cache)
-            display_bus_stop_details(bus_stop)
-            
+            display_bus_stop_details(get_bus_stop_by_code(args.search_stop, use_cache=use_cache))
         elif args.search_road:
-            # Search for bus stops by road name
             logging.info(f"Searching for bus stops on: {args.search_road}")
-            bus_stops = search_bus_stops_by_road(args.search_road, use_cache=use_cache)
-            display_road_search_results(args.search_road, bus_stops)
-            
+            display_road_search_results(args.search_road, search_bus_stops_by_road(args.search_road, use_cache=use_cache))
         elif args.bus_stop:
-            # Display bus arrival times for the specified bus stop
             logging.info(f"Fetching bus arrivals for bus stop: {args.bus_stop}")
-            
             arrival_data = get_bus_arrival(args.bus_stop)
             display_bus_arrivals(args.bus_stop, arrival_data)
-            
-        elif args.lat and args.lon:
-            # Use provided coordinates
-            target_latitude = args.lat
-            target_longitude = args.lon
-            logging.info(f"Using provided coordinates: ({target_latitude}, {target_longitude})")
-            
-            search_radius = args.radius
-            
-            # Find nearby bus stops
-            nearby = find_nearby_bus_stops(
-                target_latitude, 
-                target_longitude, 
-                search_radius,
-                use_cache=use_cache
-            )
-            display_bus_stops(nearby)
-            
+            if arrival_data is None:
+                return 1
         else:
-            # Try to detect current location
-            if args.gps:
-                # Use advanced GPS detection
-                location = get_gps_location()
-                if not location:
-                    logging.info("GPS detection failed, falling back to IP geolocation...")
-                    location = get_current_location()
+            if args.lat is not None:
+                location = (args.lat, args.lon)
+                logging.info(f"Using provided coordinates: {location}")
             else:
-                # Use basic IP geolocation
-                location = get_current_location()
-            
-            if location:
-                target_latitude, target_longitude = location
-            else:
-                # Fallback to default location (Marina Bay Sands)
-                logging.info("Using default location: Marina Bay Sands")
-                target_latitude = 1.2834
-                target_longitude = 103.8607
-        
-            search_radius = args.radius
-            
-            # Find nearby bus stops
-            nearby = find_nearby_bus_stops(
-                target_latitude, 
-                target_longitude, 
-                search_radius,
-                use_cache=use_cache
-            )
-            display_bus_stops(nearby)
-        
+                location = detect_location(args.gps)
+            display_bus_stops(find_nearby_bus_stops(*location, args.radius, use_cache=use_cache))
+    except KeyboardInterrupt:
+        return 130
     except Exception as e:
         logging.error(f"Error: {e}")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
