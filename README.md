@@ -83,6 +83,7 @@ Our planner (`plan_own` in `build/app.py`) uses RAPTOR, a standard public transp
 - Walks link stops and stations up to 400 m apart, and come only between two rides; a walk to a station is measured to its nearest exit.
 - Buses that run between the same two stops are shown as one leg ("174, or 77, 174e"), with the shorter wait of having several to choose from.
 - Bus services that only run at other times of day, such as peak-hour services, are left out.
+- The same buses and trains in the same order are offered once, from wherever boarding them is quickest.
 - The speeds, waits and walking limits are constants at the top of that section, for tuning.
 
 On a made-up bus network the size of Singapore's (5,200 stops, 600 services), with the real MRT and LRT lines, 40 trips of 4 to 28 km took on one CPU core:
@@ -108,6 +109,16 @@ python3 tools/compare_planners.py 1999d86  # against an earlier commit (here, th
 
 The MRT and LRT data comes from the page: `build/build.py` writes it into the Lambda code, and `local_server.py` reads it from the page.
 
+### Tests
+
+```bash
+uv pip install -r requirements-dev.txt     # or: pip install -r requirements-dev.txt
+python3 -m pytest                          # about 130 tests, offline, in about 10 s
+python3 -m pytest -m live                  # LTA DataMall for real, journey planner included: needs LTA_API_KEY in .env
+```
+
+The offline tests replace LTA and OneMap with fakes, and run the journey planner on a small hand-built network, where the right answers are known, and on the made-up network in `tools/synthetic_network.py`. They also check that `bus-stop-finder.yaml` matches what `build/build.py` makes. The live tests are skipped when no key is set.
+
 ### Files
 
 | Path | What it is |
@@ -125,6 +136,7 @@ The MRT and LRT data comes from the page: `build/build.py` writes it into the La
 | `tools/bench_route.py` | Times the journey planner on random trips |
 | `tools/compare_planners.py` | Compares the journey planner with an earlier commit's, for speed and answers |
 | `tools/synthetic_network.py` | A made-up Singapore-sized bus network, for testing without an LTA key |
+| `tests/` | The test suite (pytest); `pytest.ini` and `requirements-dev.txt` go with it |
 | `bus-stop-finder.yaml` | **Generated** app template. Do not edit by hand |
 | `pipeline.yaml` | Deployment pipeline |
 

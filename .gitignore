@@ -4,6 +4,8 @@ __pycache__/
 *.pyc
 data/bus_stops_cache.json
 data/bus_stops.json
+data/*.part
+.pytest_cache/
 
 # local deploy config and old build output
 .aws-sam/
