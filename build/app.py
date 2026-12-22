@@ -1,9 +1,9 @@
-import heapq, json, os, re, time, urllib.request, urllib.parse
+import heapq, http.client, json, os, re, time, traceback, urllib.error, urllib.request, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from math import radians, cos, sin, sqrt, atan2
 
-KEY = os.environ["LTA_API_KEY"]
+KEY = os.environ.get("LTA_API_KEY", "")   # set on the Lambda; empty only when the code is imported to build or test it
 BASE = "https://datamall2.mytransport.sg/ltaodataservice/"
 CACHE = "/tmp/stops.json"
 ROUTES_CACHE = "/tmp/bus_routes.json"
@@ -13,6 +13,9 @@ ONEMAP = "https://www.onemap.gov.sg/api/"
 # Parameter Store prefix of the OneMap login (<prefix>-email, <prefix>-password). Empty = place search is off.
 ONEMAP_PARAM = os.environ.get("ONEMAP_PARAM_PREFIX", "")
 token = {"value": "", "expires": 0}
+# What an upstream call can fail with: HTTP errors, timeouts, dropped connections and half-read answers
+UPSTREAM = (OSError, http.client.HTTPException, json.JSONDecodeError)
+STOP_CODE = re.compile(r"\d{5}")
 
 
 def resp(code, body):
@@ -32,7 +35,7 @@ def fetch_all(path):
   for attempt in (1, 2, 3):
    try:
     return lta(path, **{"$skip": i * 500}).get("value", [])
-   except urllib.error.URLError:
+   except UPSTREAM:
     if attempt == 3:
      raise
     time.sleep(0.5)
@@ -49,11 +52,17 @@ def fetch_all(path):
 def cached(path, fetch):
  """A list kept in /tmp for a day, so a warm Lambda does not fetch it again."""
  if os.path.exists(path) and time.time() - os.path.getmtime(path) < TTL:
-  with open(path) as f:
-   return json.load(f)
+  try:
+   with open(path) as f:
+    return json.load(f)
+  except ValueError:              # a damaged file: fetch it again rather than fail for the rest of the day
+   pass
  out = fetch()
- with open(path, "w") as f:
+ # write a temporary file and swap it in, so a request running at the same time never reads half a file
+ part = f"{path}.{os.getpid()}.{time.monotonic_ns()}.part"
+ with open(part, "w") as f:
   json.dump(out, f)
+ os.replace(part, path)
  return out
 
 
@@ -188,11 +197,14 @@ def places(q):
  found = onemap_get("common/elastic/search", {"searchVal": q, "returnGeom": "Y", "getAddrDetails": "Y", "pageNum": 1}).get("results", [])
  out, seen = [], set()
  for p in found:
-  lat, lon = float(p["LATITUDE"]), float(p["LONGITUDE"])
+  try:
+   lat, lon = float(p["LATITUDE"]), float(p["LONGITUDE"])
+  except (KeyError, TypeError, ValueError):   # a result with no usable position cannot be shown on the map
+   continue
   spot = (round(lat, 3), round(lon, 3))  # OneMap often lists one spot under several names
   if spot not in seen:
    seen.add(spot)
-   out.append({"Name": p["SEARCHVAL"], "Address": p["ADDRESS"], "Latitude": lat, "Longitude": lon})
+   out.append({"Name": p.get("SEARCHVAL") or p.get("ADDRESS") or q, "Address": p.get("ADDRESS") or "", "Latitude": lat, "Longitude": lon})
  return out[:3]
 
 
@@ -241,7 +253,7 @@ def crowd(line):
    for r in lta("PCDRealTime", TrainLine=code).get("value", []):
     stations[r["Station"]] = r["CrowdLevel"]
     until = max(until, r.get("EndTime", ""))
- except urllib.error.URLError:
+ except UPSTREAM:
   if hit:
    return hit["body"]
   raise
@@ -261,11 +273,11 @@ def train_alerts():
   # this LTA endpoint fails now and then: try twice, then fall back to the last answer
   try:
    v = lta("TrainServiceAlerts").get("value") or {}
-  except urllib.error.URLError:
+  except UPSTREAM:
    time.sleep(0.5)
    try:
     v = lta("TrainServiceAlerts").get("value") or {}
-   except urllib.error.URLError:
+   except UPSTREAM:
     if alerts_cache["body"]:
      return alerts_cache["body"]
     raise
@@ -702,7 +714,9 @@ def plan_own(a, b, mode, walk, transfer_minutes):
                 "duration": duration, "distance": round(1000 * sum(km(x, y) for x, y in zip(path, path[1:]))),
                 "stops": len(stations) - 1, "path": path, "keys": [key], "board": stations[0], "alight": stations[-1]})
   legs.reverse()
-  legs = [l for l in legs if not (l["mode"] == "walk" and l["distance"] < 15 and l["from"] is start_place)]
+  # a few metres to the first bus stop is not worth a leg; a station keeps its walk, which carries the time down to the platform
+  legs = [l for l in legs if not (l["mode"] == "walk" and l["distance"] < 15 and l["from"] is start_place
+                                  and STOP_CODE.fullmatch(l["to"]["code"]))]
   for l in legs:
    if l["mode"] == "bus":
     # other buses from this stop that also reach the stop where this ride ends: any of them will do
@@ -725,6 +739,7 @@ def plan_own(a, b, mode, walk, transfer_minutes):
           "transfers": max(0, len(rides) - 1), "fare": None, "legs": legs}
 
  score = lambda j: j["duration"] + penalty * j["transfers"]
+ ride_list = lambda j: tuple((l["mode"], l["route"]) for l in j["legs"] if l["mode"] != "walk")
  journeys, seen, banned = [], set(), set()
  for _ in range(3):
   found, rounds = raptor(banned)
@@ -736,7 +751,7 @@ def plan_own(a, b, mode, walk, transfer_minutes):
    if sign not in seen:
     seen.add(sign)
     journeys.append(j)
-  if len(journeys) >= 3:
+  if len({ride_list(j) for j in journeys}) >= 3:
    break
   # for more choice, search again without the best journey's longest ride (and the buses that could stand in for it)
   main = max((l for l in min(journeys, key=score)["legs"] if l["mode"] != "walk"), key=lambda l: l["duration"])
@@ -744,6 +759,13 @@ def plan_own(a, b, mode, walk, transfer_minutes):
    break
   banned.update(main["keys"])
  journeys.sort(key=score)
+ # the same buses and trains in the same order, boarded at other stops, is not another choice: keep the better one
+ kept, rides_seen = [], set()
+ for j in journeys:
+  if ride_list(j) not in rides_seen:
+   rides_seen.add(ride_list(j))
+   kept.append(j)
+ journeys = kept
  if journeys:
   best = score(journeys[0])
   journeys = [j for j in journeys if score(j) <= best * 1.5 + 600][:3]
@@ -778,9 +800,10 @@ def lambda_handler(event, context):
   if path.endswith("/nearby"):
    try:
     lat, lon = float(p["lat"]), float(p["lon"])
+    r = float(p.get("radius", 0.5))
    except (KeyError, TypeError, ValueError):
-    return resp(400, {"error": "lat and lon query parameters are required numbers"})
-   r = max(0.1, min(float(p.get("radius", 0.5)), 5.0))
+    return resp(400, {"error": "lat and lon query parameters are required numbers, and radius a number"})
+   r = 0.5 if r != r else max(0.1, min(r, 5.0))      # r != r: not a number
    res = []
    for s in stops():
     d = dist(lat, lon, float(s["Latitude"]), float(s["Longitude"]))
@@ -789,8 +812,8 @@ def lambda_handler(event, context):
    res.sort(key=lambda s: s["Distance"])
    return resp(200, {"stops": res})
   if path.endswith("/arrival"):
-   if not p.get("busStopCode"):
-    return resp(400, {"error": "busStopCode query parameter is required"})
+   if not STOP_CODE.fullmatch(p.get("busStopCode") or ""):
+    return resp(400, {"error": "busStopCode query parameter is required: a five-digit bus stop code"})
    return resp(200, arrival(p["busStopCode"]))
   if path.endswith("/search"):
    q = (p.get("q") or "").strip()[:40]
@@ -837,9 +860,10 @@ def lambda_handler(event, context):
     return resp(400, {"error": "line must be one of " + ", ".join(CROWD_LINES)})
    return resp(200, crowd(p["line"]))
   return resp(404, {"error": "not found"})
- except urllib.error.URLError as e:
-  print("upstream error", e)
+ except UPSTREAM as e:
+  print("upstream error", path, repr(e))
   return resp(502, {"error": "upstream API error"})
- except Exception as e:
-  print("error", e)
+ except Exception:
+  print("error", path)
+  traceback.print_exc()
   return resp(500, {"error": "internal server error"})
