@@ -240,7 +240,8 @@ def test_onemap_route_is_converted_to_our_shape(app):
              "startTime": 1000, "endTime": 301000, "duration": 300, "distance": 400, "legGeometry": {"points": "_p~iF~ps|U"}},
             {"mode": "BUS", "routeShortName": "7", "from": {"name": "ORCHARD STN", "lat": 1.304, "lon": 103.832, "stopCode": "09022"},
              "to": {"name": "OPP SCH", "lat": 1.316, "lon": 103.93, "stopCode": "83139"}, "startTime": 421000, "endTime": 1021000,
-             "duration": 600, "distance": 11000, "intermediateStops": [{}, {}, {}]},
+             "duration": 600, "distance": 11000, "intermediateStops": [
+                 {"name": "LUCKY PLAZA", "stopCode": "09048", "lat": 1.3045, "lon": 103.8337}, {"name": "B"}, {}]},
             {"mode": "BUS", "routeShortName": "36", "from": {"name": "A", "stopCode": "EW4"}, "to": {"name": "B", "stopCode": "83139"},
              "startTime": 1021000, "endTime": 1021000, "duration": 0, "distance": 0},
             {"mode": "SUBWAY", "route": "CG", "from": {"name": "TANAH MERAH", "stopCode": "EW4"}, "to": {"name": "EXPO", "stopCode": "CG1"},
@@ -256,6 +257,8 @@ def test_onemap_route_is_converted_to_our_shape(app):
     assert walk["to"]["code"] == "09022"
     assert bus["mode"] == "bus" and bus["route"] == "7" and bus["wait"] == 120 and bus["stops"] == 4
     assert bus["from"]["code"] == "09022" and bus["to"]["code"] == "83139"
+    assert bus["via"][0] == {"name": "LUCKY PLAZA", "lat": 1.3045, "lon": 103.8337, "code": "09048"} and len(bus["via"]) == 3
+    assert rail["via"] == [] and "via" not in walk
     assert rail["mode"] == "rail" and rail["route"] == "EW" and rail["wait"] == 60
 
 

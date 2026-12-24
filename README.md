@@ -31,6 +31,7 @@ Singapore bus stops, live bus arrivals, MRT and LRT stations and service alerts,
 - **First and last bus** under a stop's arrivals lists each service's times for weekdays, Saturdays and Sundays
 - **MRT** tab: a map of every MRT and LRT line in its official colour, with stations. Tap a station for its codes and the bus stops near it; tap a line in the key to pick it out, and a **Show crowd levels** button colours its stations by how busy they are now. Zoom in far enough and a **Show exits** button lists the station exits (A, B, C and so on), each with its own bus stops nearby
 - **Route** tab: journeys between two stops, stations, postal codes, places or your location, by bus, MRT and LRT or a mix. See [Journey planning](#journey-planning). A **Route here** button in map popups starts one
+- **Follow this journey** under a route result shows where you are along it, how many stops are left and when to get off. See [Following a journey](#following-a-journey)
 - A warning button appears in the header when LTA has train or bus notices, and turns red during a train disruption
 - **History** on the Route tab keeps finished searches for 2 hours, 24 hours (the default) or 7 days, so the same search again is answered at once. See [Saved searches](#saved-searches)
 - Favorites, saved route searches and the light/dark theme stay in the browser's `localStorage`
@@ -64,7 +65,24 @@ CloudFront adds the API key on the server side, so the browser never sees it and
 | `GET /search?q=` | Up to 30 stops matching road name, description or code |
 | `GET /route?from=lat,lon&to=lat,lon` | Up to 3 journeys. Also takes `planner` (`onemap` or `own`, default `own`), `mode` (`both`, `bus` or `rail`), `walk` (metres, 100 to 1500, default 600) and, for `own`, `transfer` (minutes each change costs, 0 to 30, default 5) |
 
-The Lambda caches the stop list, bus routes and bus services in `/tmp` for 24 hours. The first call after a deploy or a long idle period fetches them all and can take over 15 s; if it times out with a 502, retrying works.
+#### Bus data on AWS
+
+Most routes need LTA's lists of bus stops, routes and services, which take about 88 calls to fetch. A copy of them is kept in a private S3 bucket, so that a new Lambda reads three files instead:
+
+- **Making it:** a second Lambda (`build/datafn.py`) fetches the lists and stores them, just after the first deployment, and after any that changes how they are fetched. A deployment does not wait for it, or fail if LTA does.
+- **Refreshing it:** the first request that finds the copy more than a day old uses it and asks for a new one in the background. The old one is used for 10 minutes at most before the Lambda looks again. After a long break, that first search uses lists as old as the break.
+- **Without it:** if the copy is missing, damaged or out of reach, the API fetches from LTA as before (4 to 12 s or more) and asks for a new copy.
+- **Access:** nobody but the two Lambdas is given access. The API can only read the copy and start the data function; the data function can only write and delete the copy.
+- **Cost:** well under a cent a month: less than 1 MB in S3, and a few requests and some seconds of Lambda time on days the app is used.
+
+To fetch a new copy yourself, for example after changing the LTA key:
+
+```bash
+aws lambda invoke --invocation-type Event --function-name $(aws cloudformation describe-stack-resource \
+  --stack-name <stack> --logical-resource-id DataFunction --query StackResourceDetail.PhysicalResourceId --output text) /dev/null
+```
+
+Each Lambda also keeps the lists in `/tmp` until they are a day old. `local_server.py` does the same in your temp folder, without S3, and starts fetching them as soon as it starts.
 
 ### Journey planning
 
@@ -89,9 +107,30 @@ Finished searches are kept in the browser, and reused when both ends, the planne
 - At most 50 searches are kept, and older ones make way when the browser runs out of space. Failed searches and ones that found nothing are not kept.
 - The history and the downloaded file include the places searched for, "My location" among them. They are not sent anywhere.
 
+#### Following a journey
+
+Open a journey on the **Route** tab, saved ones included, and tap **Follow this journey**. A panel takes the place of the search form: the part you are on, the stops left, where to get off, and what comes after. It says "Get ready" with two stops to go and "Get off at the next stop" as you reach the stop before yours, with a beep for each. On other tabs a bar shows the same headline. Following ends when you arrive, when you tap **Stop**, or after twice the journey's time plus half an hour (at least 1 hour, at most 4).
+
+- **On a bus** it goes by GPS. It works out that you have boarded, got off, gone past your stop, or are on another road or going the wrong way, and then offers **Plan again from here**. It can't tell which bus you are on when several share the road.
+- When several services will do, choose yours under **I'm on bus**. If yours takes other roads, the page has no list of its stops and goes by the distance to where you get off.
+- **On a train** there is little or no GPS underground. Tap **I'm on board** as the train leaves; from then on the stops left are an estimate from travel times, labelled as one. Choosing your station under **I'm at** corrects it. An estimate never says that you have arrived: check the station signs. Above ground, GPS takes over.
+- With no usable location for 25 s the page says so and estimates. Fixes less accurate than 100 m (200 m on trains) are ignored, and so are sudden jumps.
+- **Keep the page open and the screen on.** Browsers give a page no location while the phone is locked or another app is in front, and the page can't warn you then. It asks the browser to keep the screen on and says whether that worked (iPhones need iOS 16.4, or 18.4 from a home screen icon, and Low Power Mode can refuse). Open the page again and it picks up where you are; if it was closed, one tap on **Carry on** does.
+- iPhones don't let pages vibrate, and silent mode mutes the beep.
+- Your location is used in the page only. It is not sent, and the fixes are not stored. The journey and how far along it you are stay in `localStorage` until following ends.
+
+The progress logic is the part of `bus-index.html` between the `<follow>` marks: functions that touch neither the page nor the clock, tested on simulated trips.
+
 #### Where the time goes
 
-Our planner takes about 0.1 s once it has the bus data. The slow search is the first one after a deploy or an idle period, when a new Lambda starts with an empty `/tmp`: it needs the bus stops, routes and services, which on a network of Singapore's size is 88 calls to LTA, in 11 rounds of 8, one round after another. At 0.3 s a call that is about 4 s; at 1 s, about 12 s. Saved searches avoid this only for a search already made. OneMap's time is mostly OneMap's own.
+Our planner takes about 0.1 s once it has the bus data. The slow search is the first one after a deploy or an idle period, when a new Lambda starts with an empty `/tmp`. Fetching the data from LTA takes 88 calls on a network of Singapore's size, in 11 rounds of 8; the [copy in S3](#bus-data-on-aws) takes three. OneMap's time is mostly OneMap's own.
+
+| First search, by how long LTA takes to answer a call | Fetching from LTA | With the copy |
+|---|---|---|
+| 0.3 s | 3.9 s | 1.1 s |
+| 1 s | 11.6 s | 1.3 s |
+
+These are from `tools/bench_cold_start.py`, on a computer with stand-ins for LTA and S3 (S3 answering in 0.05 s and 0.1 s). Lambda's own start-up comes on top of both.
 
 #### How our planner works
 
@@ -130,7 +169,7 @@ The MRT and LRT data comes from the page: `build/build.py` writes it into the La
 
 ```bash
 uv pip install -r requirements-dev.txt     # or: pip install -r requirements-dev.txt
-python3 -m pytest                          # about 130 tests, offline, in about 10 s
+python3 -m pytest                          # about 155 tests, offline, in about 10 s
 npm install --no-save jsdom                # optional, with Node.js: also tests the page's saved searches
 python3 -m pytest -m live                  # LTA DataMall for real, journey planner included: needs LTA_API_KEY in .env
 ```
@@ -144,6 +183,7 @@ The offline tests replace LTA and OneMap with fakes, and run the journey planner
 | `bus-index.html` | The web page |
 | `local_server.py` | Runs the app on your computer (option 1) |
 | `build/app.py` | API Lambda code |
+| `build/datafn.py` | Copies LTA's bus lists to S3, for new Lambdas |
 | `build/keyfn.py` | Custom resource: creates or reads the API key in Parameter Store |
 | `build/pagefn.py` | Custom resource: uploads the page and icon to S3 |
 | `build/template.tpl.yaml` | Template source, with placeholders |
@@ -152,6 +192,7 @@ The offline tests replace LTA and OneMap with fakes, and run the journey planner
 | `build/stations.py` | Refreshes the MRT and LRT station list and exits in the page from data.gov.sg |
 | `build/apple-touch-icon.png`, `build/icon.svg` | Home screen icon and its source |
 | `tools/bench_route.py` | Times the journey planner on random trips |
+| `tools/bench_cold_start.py` | Times a new Lambda's first search, with and without the copy in S3 |
 | `tools/compare_planners.py` | Compares the journey planner with an earlier commit's, for speed and answers |
 | `tools/synthetic_network.py` | A made-up Singapore-sized bus network, for testing without an LTA key |
 | `tests/` | The test suite (pytest); `pytest.ini` and `requirements-dev.txt` go with it |

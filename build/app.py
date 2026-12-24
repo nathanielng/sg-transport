@@ -1,4 +1,4 @@
-import heapq, http.client, json, os, re, time, traceback, urllib.error, urllib.request, urllib.parse
+import gzip, heapq, http.client, json, os, re, threading, time, traceback, urllib.error, urllib.request, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from math import radians, cos, sin, sqrt, atan2
@@ -49,39 +49,113 @@ def fetch_all(path):
  return rows
 
 
-def cached(path, fetch):
- """A list kept in /tmp for a day, so a warm Lambda does not fetch it again."""
- if os.path.exists(path) and time.time() - os.path.getmtime(path) < TTL:
-  try:
-   with open(path) as f:
-    return json.load(f)
-  except ValueError:              # a damaged file: fetch it again rather than fail for the rest of the day
-   pass
- out = fetch()
- # write a temporary file and swap it in, so a request running at the same time never reads half a file
- part = f"{path}.{os.getpid()}.{time.monotonic_ns()}.part"
- with open(part, "w") as f:
-  json.dump(out, f)
- os.replace(part, path)
- return out
-
-
-def stops():
- return cached(CACHE, lambda: fetch_all("BusStops"))
-
-
 # Only the fields the first and last bus times and the journey planner use
 ROUTE_FIELDS = ("ServiceNo", "Direction", "StopSequence", "BusStopCode", "Distance",
                 "WD_FirstBus", "WD_LastBus", "SAT_FirstBus", "SAT_LastBus", "SUN_FirstBus", "SUN_LastBus")
+# LTA's bus lists, and the fields every row of each must have
+LISTS = {"BusStops": ("BusStopCode", "RoadName", "Description", "Latitude", "Longitude"), "BusRoutes": ROUTE_FIELDS,
+         "BusServices": ("ServiceNo", "Direction")}
 
 
-# LTA only serves the route table whole (about 27,000 rows), so fetch it once a day and keep it.
+def from_lta(name):
+ """One of LISTS, from LTA. LTA only serves them whole: the route table alone is about 27,000 rows."""
+ rows = fetch_all(name)
+ return [{k: r.get(k) for k in ROUTE_FIELDS} for r in rows] if name == "BusRoutes" else rows
+
+
+# Fetching the lists takes about 88 calls to LTA, which a new Lambda would make before its first answer. So on AWS a
+# copy of each is kept in S3. datafn.py writes them: when the stack is deployed, and whenever this code asks it to.
+SHARED_BUCKET = os.environ.get("BUS_DATA_BUCKET", "")   # empty = no shared copy, as when run locally
+REFRESH_FUNCTION = os.environ.get("BUS_DATA_FUNCTION", "")
+
+
+def shared_key(name):
+ return f"bus-data/{name}.json.gz"
+# ---- end of the part that build.py also puts in the data function
+
+
+RETRY = 600                  # s an out-of-date copy is used for before looking for a newer one
+asked = {"at": 0}
+
+
+def aws(service):
+ import boto3
+ from botocore.config import Config
+ # give up quickly: without the shared copy there is still LTA to ask
+ return boto3.client(service, config=Config(connect_timeout=2, read_timeout=4, retries={"total_max_attempts": 2}))
+
+
+def ask_refresh():
+ """Have the data function fetch the lists again, without waiting for it"""
+ if not REFRESH_FUNCTION or time.time() - asked["at"] < RETRY:
+  return
+ asked["at"] = time.time()
+ try:
+  aws("lambda").invoke(FunctionName=REFRESH_FUNCTION, InvocationType="Event", Payload=b"{}")
+ except Exception as e:
+  print("could not ask for new bus data", repr(e))
+
+
+def shared_copy(name):
+ """(rows, when they were stored) from S3, or (None, 0) if there is no usable copy. An old copy is still used, as bus
+ stops and routes change little and LTA takes many seconds, but a new one is asked for."""
+ if not SHARED_BUCKET:
+  return None, 0
+ try:
+  found = aws("s3").get_object(Bucket=SHARED_BUCKET, Key=shared_key(name))
+  rows, stored = json.loads(gzip.decompress(found["Body"].read())), found["LastModified"].timestamp()
+  if not (rows and isinstance(rows, list) and all(k in rows[0] for k in LISTS[name])):
+   raise ValueError("not the list expected")
+ except Exception as e:      # missing, damaged or out of reach
+  print("no shared copy of", name, repr(e))
+  rows, stored = None, 0
+ if time.time() - stored > TTL:
+  ask_refresh()
+ return rows, stored
+
+
+locks = {}
+
+
+def cached(path, fetch, name=None):
+ """A list kept in /tmp until it is a day old, so a warm Lambda does not fetch it again. With a name, the shared copy
+ is tried before fetch."""
+ with locks.setdefault(path, threading.Lock()):     # local_server.py answers several requests at once: fetch only once
+  if os.path.exists(path) and time.time() - os.path.getmtime(path) < TTL:
+   try:
+    with open(path) as f:
+     return json.load(f)
+   except ValueError:              # a damaged file: fetch it again rather than fail for the rest of the day
+    pass
+  out, stored = shared_copy(name) if name else (None, 0)
+  if out is None:
+   out, stored = fetch(), time.time()
+  # write a temporary file and swap it in, so a request running at the same time never reads half a file
+  part = f"{path}.{os.getpid()}.{time.monotonic_ns()}.part"
+  with open(part, "w") as f:
+   json.dump(out, f)
+  # the file is as old as its data, so that it is replaced when the data is a day old
+  stored = max(stored, time.time() - TTL + RETRY)
+  os.utime(part, (stored, stored))
+  os.replace(part, path)
+  return out
+
+
+def data_time(*paths):
+ """When the oldest of these files' data was fetched; what is worked out from them goes out of date with it"""
+ return min([time.time()] + [os.path.getmtime(p) for p in paths if os.path.exists(p)])
+
+
+def stops():
+ return cached(CACHE, lambda: from_lta("BusStops"), "BusStops")
+
+
 def bus_route_rows():
- return cached(ROUTES_CACHE, lambda: [{k: r.get(k) for k in ROUTE_FIELDS} for r in fetch_all("BusRoutes")])
+ return cached(ROUTES_CACHE, lambda: from_lta("BusRoutes"), "BusRoutes")
 
 
 def bus_services():
- return cached(SERVICES_CACHE, lambda: fetch_all("BusServices"))
+ return cached(SERVICES_CACHE, lambda: from_lta("BusServices"), "BusServices")
 
 
 names = {"at": 0, "by_code": {}}
@@ -89,7 +163,8 @@ names = {"at": 0, "by_code": {}}
 
 def stop_names():
  if time.time() - names["at"] > TTL:
-  names.update(at=time.time(), by_code={s["BusStopCode"]: s["Description"] for s in stops()})
+  by_code = {s["BusStopCode"]: s["Description"] for s in stops()}
+  names.update(at=data_time(CACHE), by_code=by_code)
  return names["by_code"]
 
 
@@ -232,7 +307,8 @@ routes = {"at": 0, "stops": {}}
 
 def first_last():
  if time.time() - routes["at"] > TTL:
-  routes.update(at=time.time(), stops=build_first_last(bus_route_rows()))
+  found = build_first_last(bus_route_rows())
+  routes.update(at=data_time(ROUTES_CACHE), stops=found)
  return routes["stops"]
 
 
@@ -299,7 +375,10 @@ def train_alerts():
 #   own     ours, built from LTA's bus routes and the MRT and LRT lines, with settings the page can change
 # {"journeys": [{"duration": s, "walk": m, "transfers": n, "fare": "1.99" or None,
 #   "legs": [{"mode": "walk" | "bus" | "rail", "route": "190" or "NS", "from": place, "to": place,
-#             "wait": s, "duration": s, "distance": m, "stops": n, "path": [[lat, lon], ...]}]}]}
+#             "wait": s, "duration": s, "distance": m, "stops": n, "path": [[lat, lon], ...],
+#             "via": [place, ...]}]}]}                        rides only: the stops or stations in between, in order
+# Our planner's bus legs also have "also", the other services that will do, and "alsoOther", those of them that
+# do not call at the same stops on the way.
 # A place is {"name", "lat", "lon", "code"}; code is the bus stop or station code, where there is one.
 SG = timezone(timedelta(hours=8))
 MODES = {"both": "TRANSIT", "bus": "BUS", "rail": "RAIL"}     # our names -> OneMap's
@@ -351,13 +430,15 @@ def onemap_route(a, b, mode, walk):
      code = ""
     return {"name": p.get("name") or "", "lat": p.get("lat"), "lon": p.get("lon"), "code": code}
    start, end = leg.get("startTime"), leg.get("endTime")
+   via = leg.get("intermediateStops") or []
    legs.append({
     "mode": kind, "route": line_key(route) if kind == "rail" else route,
     "from": place(leg.get("from") or {}), "to": place(leg.get("to") or {}),
     "wait": max(0, round((start - last_end) / 1000)) if start and last_end and kind != "walk" else 0,
     "duration": round(leg.get("duration") or 0), "distance": round(leg.get("distance") or 0),
-    "stops": len(leg.get("intermediateStops") or []) + 1 if kind != "walk" else 0,
+    "stops": len(via) + 1 if kind != "walk" else 0,
     "path": decode_polyline((leg.get("legGeometry") or {}).get("points") or ""),
+    **({"via": [place(p) for p in via]} if kind != "walk" else {}),
    })
    last_end = end or last_end
   journeys.append({"duration": round(it.get("duration") or 0), "walk": round(it.get("walkDistance") or 0),
@@ -528,7 +609,7 @@ def network():
  services = {(s["ServiceNo"], int(s["Direction"])): s for s in bus_services()}
  net = {"pos": pos, "label": label, "grid": grid, "doors": doors, "services": services, "patterns": patterns,
         "routes_at": routes_at, "order": order, "lines": lines, "lines_at": lines_at, "walks": walks}
- network_cache.update(at=time.time(), net=net)
+ network_cache.update(at=data_time(CACHE, ROUTES_CACHE, SERVICES_CACHE), net=net)
  return net
 
 
@@ -712,7 +793,7 @@ def plan_own(a, b, mode, walk, transfer_minutes):
    path = [list(pos[x]) for x in stations]
    legs.append({"mode": key[0], "route": key[1], "from": label[stations[0]], "to": label[stations[-1]], "wait": wait(key),
                 "duration": duration, "distance": round(1000 * sum(km(x, y) for x, y in zip(path, path[1:]))),
-                "stops": len(stations) - 1, "path": path, "keys": [key], "board": stations[0], "alight": stations[-1]})
+                "stops": len(stations) - 1, "path": path, "via": [label[x] for x in stations[1:-1]], "nodes": stations, "keys": [key], "board": stations[0], "alight": stations[-1]})
   legs.reverse()
   # a few metres to the first bus stop is not worth a leg; a station keeps its walk, which carries the time down to the platform
   legs = [l for l in legs if not (l["mode"] == "walk" and l["distance"] < 15 and l["from"] is start_place
@@ -721,14 +802,17 @@ def plan_own(a, b, mode, walk, transfer_minutes):
    if l["mode"] == "bus":
     # other buses from this stop that also reach the stop where this ride ends: any of them will do
     own = l["keys"][0]
-    same = []
+    same, other = [], set()
     for p, i in net["routes_at"].get(l["board"], ()):
-     key = patterns[p][0]
+     key, nodes, _ = patterns[p]
      if key[1] != own[1] and key not in banned and key not in same and wait(key) is not None \
         and any(j > i for j in net["order"][p].get(l["alight"], ())):
       same.append(key)
+      if not any(nodes[i:j + 1] == l["nodes"] for j in net["order"][p][l["alight"]]):
+       other.add(key[1])
     same.sort(key=lambda key: (len(key[1]), key[1]))
     l["also"] = [key[1] for key in same]
+    l["alsoOther"] = [name for name in l["also"] if name in other]
     l["keys"] += same
     # buses arrive independently, so with several to choose from the wait is shorter
     l["wait"] = max(60, 30 / sum(1 / headway(net["services"].get(key[1:]), column) for key in l["keys"]))
@@ -781,7 +865,7 @@ def plan_own(a, b, mode, walk, transfer_minutes):
   journeys.sort(key=score)
  for j in journeys:
   for l in j["legs"]:
-   for k in ("keys", "board", "alight"):
+   for k in ("keys", "board", "alight", "nodes"):
     l.pop(k, None)
  return {"planner": "own", "journeys": journeys}
 

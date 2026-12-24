@@ -15,6 +15,7 @@ import http.server
 import os
 import sys
 import tempfile
+import threading
 import urllib.parse
 from pathlib import Path
 
@@ -42,6 +43,7 @@ def load_app():
     if not os.environ.get("LTA_API_KEY"):
         sys.exit("LTA_API_KEY is not set. Copy .env.example to .env and fill it in.")
     has_onemap = bool(os.environ.get("ONEMAP_EMAIL") and os.environ.get("ONEMAP_PASSWORD"))
+    os.environ["BUS_DATA_BUCKET"] = ""       # the shared copy in S3 is for AWS; here the lists are kept in the temp folder
     os.environ["ONEMAP_PARAM_PREFIX"] = "local" if has_onemap else ""
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(ROOT / "build"))
@@ -84,6 +86,15 @@ def make_handler(app):
     return Handler
 
 
+def warm_up(app):
+    """Get the planner's bus data ready, so the first search does not wait for all of it. A search that comes sooner
+    waits for the same download rather than starting another."""
+    try:
+        app.network()
+    except Exception as e:
+        print(f"Could not get the bus data from LTA yet ({e!r}). It is tried again when you search.")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Run Singapore Bus & Train locally")
     parser.add_argument("--port", type=int, default=8000)
@@ -94,6 +105,7 @@ def main():
     print(f"Singapore Bus & Train: http://localhost:{args.port}  (Ctrl+C to stop)")
     if not has_onemap:
         print("Postal code and address search and OneMap journey planning are off. Set ONEMAP_EMAIL and ONEMAP_PASSWORD to turn them on.")
+    threading.Thread(target=warm_up, args=(app,), daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

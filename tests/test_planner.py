@@ -68,15 +68,17 @@ def check_journey(app, j, a, b, mode="both"):
     assert {l["mode"] for l in legs} <= allowed
     for l in legs:
         assert set(l) >= {"mode", "route", "from", "to", "wait", "duration", "distance", "stops", "path"}
-        assert not {"keys", "board", "alight"} & set(l), "internal fields are not sent to the page"
+        assert not {"keys", "board", "alight", "nodes"} & set(l), "internal fields are not sent to the page"
         assert l["duration"] >= 0 and l["wait"] >= 0 and l["distance"] >= 0
         assert isinstance(l["duration"], int) and isinstance(l["wait"], int)
         assert len(l["path"]) >= 2 and all(len(p) == 2 for p in l["path"])
         if l["mode"] == "walk":
-            assert l["wait"] == 0 and l["stops"] == 0
+            assert l["wait"] == 0 and l["stops"] == 0 and "via" not in l
         else:
             assert l["stops"] >= 1 and l["path"][0] == [l["from"]["lat"], l["from"]["lon"]]
             assert l["path"][-1] == [l["to"]["lat"], l["to"]["lon"]]
+            assert [[p["lat"], p["lon"]] for p in l["via"]] == l["path"][1:-1] and len(l["via"]) == l["stops"] - 1
+            assert set(l.get("alsoOther", [])) <= set(l.get("also", []))
     for x, y in zip(legs, legs[1:]):
         assert x["to"] == y["from"], "each leg starts where the one before it ended"
     # the journey starts and ends where it was asked to (allowing for a dropped walk of a few metres)
@@ -97,6 +99,23 @@ def test_change_between_two_buses_beats_the_slow_direct_bus(tiny, app):
     assert bus1["wait"] == 4 * 60 and bus2["wait"] == 5 * 60, "the wait is half the gap between buses"
     # the bus legs' time follows the published distance at the average bus speed
     assert bus1["duration"] == pytest.approx(app.km(tiny["a"][0], tiny["a"][9]) / app.BUS_KMH * 3600, abs=10)
+
+
+def test_rides_name_the_stops_on_the_way_and_which_services_skip_them(tiny, app):
+    rows, services = app.fetch_all("BusRoutes"), app.fetch_all("BusServices")
+    # 1e calls at every other stop of service 1; 1x at all of them
+    for name, codes in (("1e", range(0, 10, 3)), ("1x", range(10))):
+        for seq, i in enumerate(codes, 1):
+            rows.append({"ServiceNo": name, "Direction": 1, "StopSequence": seq, "BusStopCode": f"1{i:04d}", "Distance": i * 0.44})
+        services.append(dict(next(s for s in services if s["ServiceNo"] == "1"), ServiceNo=name))
+    best = app.own_route(tiny["a"][0], tiny["a"][9], "both", 300, 5)["journeys"][0]
+    leg = next(l for l in best["legs"] if l["mode"] == "bus")
+    names = {leg["route"], *leg["also"]}
+    assert names == {"1", "1e", "1x"}
+    if leg["route"] == "1e":
+        assert [p["code"] for p in leg["via"]] == ["10003", "10006"] and leg["alsoOther"] == ["1", "1x"]
+    else:
+        assert [p["code"] for p in leg["via"]] == [f"1{i:04d}" for i in range(1, 9)] and leg["alsoOther"] == ["1e"]
 
 
 def test_a_high_change_cost_prefers_the_direct_bus(tiny, app):
