@@ -155,9 +155,20 @@ Resources:
         Statement:
           - { Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: "sts:AssumeRole" }
       ManagedPolicyArns: ["arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"]
-      Policies: !If
-        - HasOneMap
-        - - PolicyName: onemap-login
+      Policies:
+        - PolicyName: bus-data
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: "s3:GetObject"
+                Resource: !Sub "${DataBucket.Arn}/bus-data/*"
+              - Effect: Allow
+                Action: "lambda:InvokeFunction"
+                Resource: !GetAtt DataFunction.Arn
+        - !If
+          - HasOneMap
+          - PolicyName: onemap-login
             PolicyDocument:
               Version: "2012-10-17"
               Statement:
@@ -166,7 +177,7 @@ Resources:
                   Resource:
                     - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${OneMapParameterPrefix}-email"
                     - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${OneMapParameterPrefix}-password"
-        - !Ref AWS::NoValue
+          - !Ref AWS::NoValue
 
   ApiFunction:
     Type: AWS::Lambda::Function
@@ -181,9 +192,11 @@ Resources:
         Variables:
           LTA_API_KEY: !Ref LtaApiKey
           ONEMAP_PARAM_PREFIX: !Ref OneMapParameterPrefix
+          BUS_DATA_BUCKET: !Ref DataBucket
+          BUS_DATA_FUNCTION: !Ref DataFunction
       Code:
         ZipFile: |
-          import heapq, http.client, json, os, re, time, traceback, urllib.error, urllib.request, urllib.parse
+          import gzip, heapq, http.client, json, os, re, threading, time, traceback, urllib.error, urllib.request, urllib.parse
           from concurrent.futures import ThreadPoolExecutor
           from datetime import datetime, timedelta, timezone
           from math import radians, cos, sin, sqrt, atan2
@@ -234,39 +247,113 @@ Resources:
            return rows
 
 
-          def cached(path, fetch):
-           """A list kept in /tmp for a day, so a warm Lambda does not fetch it again."""
-           if os.path.exists(path) and time.time() - os.path.getmtime(path) < TTL:
-            try:
-             with open(path) as f:
-              return json.load(f)
-            except ValueError:              # a damaged file: fetch it again rather than fail for the rest of the day
-             pass
-           out = fetch()
-           # write a temporary file and swap it in, so a request running at the same time never reads half a file
-           part = f"{path}.{os.getpid()}.{time.monotonic_ns()}.part"
-           with open(part, "w") as f:
-            json.dump(out, f)
-           os.replace(part, path)
-           return out
-
-
-          def stops():
-           return cached(CACHE, lambda: fetch_all("BusStops"))
-
-
           # Only the fields the first and last bus times and the journey planner use
           ROUTE_FIELDS = ("ServiceNo", "Direction", "StopSequence", "BusStopCode", "Distance",
                           "WD_FirstBus", "WD_LastBus", "SAT_FirstBus", "SAT_LastBus", "SUN_FirstBus", "SUN_LastBus")
+          # LTA's bus lists, and the fields every row of each must have
+          LISTS = {"BusStops": ("BusStopCode", "RoadName", "Description", "Latitude", "Longitude"), "BusRoutes": ROUTE_FIELDS,
+                   "BusServices": ("ServiceNo", "Direction")}
 
 
-          # LTA only serves the route table whole (about 27,000 rows), so fetch it once a day and keep it.
+          def from_lta(name):
+           """One of LISTS, from LTA. LTA only serves them whole: the route table alone is about 27,000 rows."""
+           rows = fetch_all(name)
+           return [{k: r.get(k) for k in ROUTE_FIELDS} for r in rows] if name == "BusRoutes" else rows
+
+
+          # Fetching the lists takes about 88 calls to LTA, which a new Lambda would make before its first answer. So on AWS a
+          # copy of each is kept in S3. datafn.py writes them: when the stack is deployed, and whenever this code asks it to.
+          SHARED_BUCKET = os.environ.get("BUS_DATA_BUCKET", "")   # empty = no shared copy, as when run locally
+          REFRESH_FUNCTION = os.environ.get("BUS_DATA_FUNCTION", "")
+
+
+          def shared_key(name):
+           return f"bus-data/{name}.json.gz"
+          # ---- end of the part that build.py also puts in the data function
+
+
+          RETRY = 600                  # s an out-of-date copy is used for before looking for a newer one
+          asked = {"at": 0}
+
+
+          def aws(service):
+           import boto3
+           from botocore.config import Config
+           # give up quickly: without the shared copy there is still LTA to ask
+           return boto3.client(service, config=Config(connect_timeout=2, read_timeout=4, retries={"total_max_attempts": 2}))
+
+
+          def ask_refresh():
+           """Have the data function fetch the lists again, without waiting for it"""
+           if not REFRESH_FUNCTION or time.time() - asked["at"] < RETRY:
+            return
+           asked["at"] = time.time()
+           try:
+            aws("lambda").invoke(FunctionName=REFRESH_FUNCTION, InvocationType="Event", Payload=b"{}")
+           except Exception as e:
+            print("could not ask for new bus data", repr(e))
+
+
+          def shared_copy(name):
+           """(rows, when they were stored) from S3, or (None, 0) if there is no usable copy. An old copy is still used, as bus
+           stops and routes change little and LTA takes many seconds, but a new one is asked for."""
+           if not SHARED_BUCKET:
+            return None, 0
+           try:
+            found = aws("s3").get_object(Bucket=SHARED_BUCKET, Key=shared_key(name))
+            rows, stored = json.loads(gzip.decompress(found["Body"].read())), found["LastModified"].timestamp()
+            if not (rows and isinstance(rows, list) and all(k in rows[0] for k in LISTS[name])):
+             raise ValueError("not the list expected")
+           except Exception as e:      # missing, damaged or out of reach
+            print("no shared copy of", name, repr(e))
+            rows, stored = None, 0
+           if time.time() - stored > TTL:
+            ask_refresh()
+           return rows, stored
+
+
+          locks = {}
+
+
+          def cached(path, fetch, name=None):
+           """A list kept in /tmp until it is a day old, so a warm Lambda does not fetch it again. With a name, the shared copy
+           is tried before fetch."""
+           with locks.setdefault(path, threading.Lock()):     # local_server.py answers several requests at once: fetch only once
+            if os.path.exists(path) and time.time() - os.path.getmtime(path) < TTL:
+             try:
+              with open(path) as f:
+               return json.load(f)
+             except ValueError:              # a damaged file: fetch it again rather than fail for the rest of the day
+              pass
+            out, stored = shared_copy(name) if name else (None, 0)
+            if out is None:
+             out, stored = fetch(), time.time()
+            # write a temporary file and swap it in, so a request running at the same time never reads half a file
+            part = f"{path}.{os.getpid()}.{time.monotonic_ns()}.part"
+            with open(part, "w") as f:
+             json.dump(out, f)
+            # the file is as old as its data, so that it is replaced when the data is a day old
+            stored = max(stored, time.time() - TTL + RETRY)
+            os.utime(part, (stored, stored))
+            os.replace(part, path)
+            return out
+
+
+          def data_time(*paths):
+           """When the oldest of these files' data was fetched; what is worked out from them goes out of date with it"""
+           return min([time.time()] + [os.path.getmtime(p) for p in paths if os.path.exists(p)])
+
+
+          def stops():
+           return cached(CACHE, lambda: from_lta("BusStops"), "BusStops")
+
+
           def bus_route_rows():
-           return cached(ROUTES_CACHE, lambda: [{k: r.get(k) for k in ROUTE_FIELDS} for r in fetch_all("BusRoutes")])
+           return cached(ROUTES_CACHE, lambda: from_lta("BusRoutes"), "BusRoutes")
 
 
           def bus_services():
-           return cached(SERVICES_CACHE, lambda: fetch_all("BusServices"))
+           return cached(SERVICES_CACHE, lambda: from_lta("BusServices"), "BusServices")
 
 
           names = {"at": 0, "by_code": {}}
@@ -274,7 +361,8 @@ Resources:
 
           def stop_names():
            if time.time() - names["at"] > TTL:
-            names.update(at=time.time(), by_code={s["BusStopCode"]: s["Description"] for s in stops()})
+            by_code = {s["BusStopCode"]: s["Description"] for s in stops()}
+            names.update(at=data_time(CACHE), by_code=by_code)
            return names["by_code"]
 
 
@@ -417,7 +505,8 @@ Resources:
 
           def first_last():
            if time.time() - routes["at"] > TTL:
-            routes.update(at=time.time(), stops=build_first_last(bus_route_rows()))
+            found = build_first_last(bus_route_rows())
+            routes.update(at=data_time(ROUTES_CACHE), stops=found)
            return routes["stops"]
 
 
@@ -713,7 +802,7 @@ Resources:
            services = {(s["ServiceNo"], int(s["Direction"])): s for s in bus_services()}
            net = {"pos": pos, "label": label, "grid": grid, "doors": doors, "services": services, "patterns": patterns,
                   "routes_at": routes_at, "order": order, "lines": lines, "lines_at": lines_at, "walks": walks}
-           network_cache.update(at=time.time(), net=net)
+           network_cache.update(at=data_time(CACHE, ROUTES_CACHE, SERVICES_CACHE), net=net)
            return net
 
 
@@ -1053,6 +1142,182 @@ Resources:
             traceback.print_exc()
             return resp(500, {"error": "internal server error"})
 
+  # ---------------------------------------------------------------- shared copy of LTA's bus lists, for new Lambdas
+  DataBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+
+  DataBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref DataBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource: [!GetAtt DataBucket.Arn, !Sub "${DataBucket.Arn}/*"]
+            Condition:
+              Bool: { "aws:SecureTransport": "false" }
+
+  DataFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: "sts:AssumeRole" }
+      ManagedPolicyArns: ["arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"]
+      Policies:
+        - PolicyName: write-bus-data
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ["s3:PutObject", "s3:DeleteObject"]
+                Resource: !Sub "${DataBucket.Arn}/bus-data/*"
+
+  DataFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      Description: Copies LTA's bus stops, routes and services to S3 (custom resource, and called by the API function)
+      Runtime: python3.12
+      Handler: index.handler
+      MemorySize: 512
+      Timeout: 300
+      Role: !GetAtt DataFunctionRole.Arn
+      Environment:
+        Variables:
+          LTA_API_KEY: !Ref LtaApiKey
+          BUS_DATA_BUCKET: !Ref DataBucket
+      Code:
+        ZipFile: |
+          import cfnresponse
+          import gzip, heapq, http.client, json, os, re, threading, time, traceback, urllib.error, urllib.request, urllib.parse
+          from concurrent.futures import ThreadPoolExecutor
+          from datetime import datetime, timedelta, timezone
+          from math import radians, cos, sin, sqrt, atan2
+
+          KEY = os.environ.get("LTA_API_KEY", "")   # set on the Lambda; empty only when the code is imported to build or test it
+          BASE = "https://datamall2.mytransport.sg/ltaodataservice/"
+          CACHE = "/tmp/stops.json"
+          ROUTES_CACHE = "/tmp/bus_routes.json"
+          SERVICES_CACHE = "/tmp/bus_services.json"
+          TTL = 86400
+          ONEMAP = "https://www.onemap.gov.sg/api/"
+          # Parameter Store prefix of the OneMap login (<prefix>-email, <prefix>-password). Empty = place search is off.
+          ONEMAP_PARAM = os.environ.get("ONEMAP_PARAM_PREFIX", "")
+          token = {"value": "", "expires": 0}
+          # What an upstream call can fail with: HTTP errors, timeouts, dropped connections and half-read answers
+          UPSTREAM = (OSError, http.client.HTTPException, json.JSONDecodeError)
+          STOP_CODE = re.compile(r"\d{5}")
+
+
+          def resp(code, body):
+           return {"statusCode": code, "headers": {"Content-Type": "application/json"}, "body": json.dumps(body)}
+
+
+          def lta(path, **q):
+           url = BASE + path + "?" + urllib.parse.urlencode(q)
+           req = urllib.request.Request(url, headers={"AccountKey": KEY})
+           with urllib.request.urlopen(req, timeout=10) as r:
+            return json.load(r)
+
+
+          def fetch_all(path):
+           """Every page of a LTA list (500 rows each), eight pages at a time."""
+           def page(i):
+            for attempt in (1, 2, 3):
+             try:
+              return lta(path, **{"$skip": i * 500}).get("value", [])
+             except UPSTREAM:
+              if attempt == 3:
+               raise
+              time.sleep(0.5)
+           rows, start, done = [], 0, False
+           with ThreadPoolExecutor(8) as pool:
+            while not done:
+             pages = list(pool.map(page, range(start, start + 8)))
+             rows += [r for p in pages for r in p]
+             done = any(len(p) < 500 for p in pages)
+             start += 8
+           return rows
+
+
+          # Only the fields the first and last bus times and the journey planner use
+          ROUTE_FIELDS = ("ServiceNo", "Direction", "StopSequence", "BusStopCode", "Distance",
+                          "WD_FirstBus", "WD_LastBus", "SAT_FirstBus", "SAT_LastBus", "SUN_FirstBus", "SUN_LastBus")
+          # LTA's bus lists, and the fields every row of each must have
+          LISTS = {"BusStops": ("BusStopCode", "RoadName", "Description", "Latitude", "Longitude"), "BusRoutes": ROUTE_FIELDS,
+                   "BusServices": ("ServiceNo", "Direction")}
+
+
+          def from_lta(name):
+           """One of LISTS, from LTA. LTA only serves them whole: the route table alone is about 27,000 rows."""
+           rows = fetch_all(name)
+           return [{k: r.get(k) for k in ROUTE_FIELDS} for r in rows] if name == "BusRoutes" else rows
+
+
+          # Fetching the lists takes about 88 calls to LTA, which a new Lambda would make before its first answer. So on AWS a
+          # copy of each is kept in S3. datafn.py writes them: when the stack is deployed, and whenever this code asks it to.
+          SHARED_BUCKET = os.environ.get("BUS_DATA_BUCKET", "")   # empty = no shared copy, as when run locally
+          REFRESH_FUNCTION = os.environ.get("BUS_DATA_FUNCTION", "")
+
+
+          def shared_key(name):
+           return f"bus-data/{name}.json.gz"
+
+          # Fewer rows than this means LTA's answer was cut short: keep the copy there is. (LTA has about 5,200 stops and 27,000 route rows.)
+          LEAST = {"BusStops": 3000, "BusRoutes": 15000, "BusServices": 300}
+
+
+          def refresh(s3):
+           for name in LISTS:
+            rows = from_lta(name)
+            if len(rows) < LEAST[name]:
+             raise ValueError(f"LTA gave only {len(rows)} rows of {name}")
+            s3.put_object(Bucket=SHARED_BUCKET, Key=shared_key(name), Body=gzip.compress(json.dumps(rows).encode()),
+                          ContentType="application/gzip")
+            print("stored", name, len(rows))
+
+
+          def handler(e, c):
+           """Called by CloudFormation, with a RequestType, and by the API function, with nothing"""
+           import boto3
+           s3, t = boto3.client("s3"), e.get("RequestType")
+           if t == "Delete":
+            try:
+             for name in LISTS:
+              s3.delete_object(Bucket=e["ResourceProperties"]["Bucket"], Key=shared_key(name))
+             return cfnresponse.send(e, c, "SUCCESS", {}, e["PhysicalResourceId"])
+            except Exception as x:
+             print(x)
+             return cfnresponse.send(e, c, "FAILED", {}, e["PhysicalResourceId"], reason=str(x))
+           if t:
+            # Answer first: a deployment should not wait for LTA, or fail when LTA does. Without the copy the API still works.
+            cfnresponse.send(e, c, "SUCCESS", {}, e["ResourceProperties"]["Bucket"])
+           refresh(s3)                # if it fails, Lambda tries twice more
+
+  # Makes the first copy when the stack is deployed, and empties the bucket when it is deleted
+  BusData:
+    Type: Custom::BusData
+    DependsOn: DataBucketPolicy
+    Properties:
+      ServiceToken: !GetAtt DataFunction.Arn
+      ServiceTimeout: 330
+      Bucket: !Ref DataBucket
+      Version: "738ce82c"      # changes with the code, so that a new format gets a new copy
+
   Api:
     Type: AWS::ApiGateway::RestApi
     Properties:
@@ -1140,7 +1405,7 @@ Resources:
                 httpMethod: POST
                 uri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ApiFunction.Arn}/invocations"
 
-  ApiDeployment847cdf2d:
+  ApiDeployment1cfc62b3:
     Type: AWS::ApiGateway::Deployment
     Properties:
       RestApiId: !Ref Api
@@ -1150,7 +1415,7 @@ Resources:
     Type: AWS::ApiGateway::Stage
     Properties:
       RestApiId: !Ref Api
-      DeploymentId: !Ref ApiDeployment847cdf2d
+      DeploymentId: !Ref ApiDeployment1cfc62b3
       StageName: prod
       MethodSettings:
         - { HttpMethod: "*", ResourcePath: "/*", ThrottlingRateLimit: 2, ThrottlingBurstLimit: 3 }

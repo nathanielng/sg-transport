@@ -132,9 +132,20 @@ Resources:
         Statement:
           - { Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: "sts:AssumeRole" }
       ManagedPolicyArns: ["arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"]
-      Policies: !If
-        - HasOneMap
-        - - PolicyName: onemap-login
+      Policies:
+        - PolicyName: bus-data
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: "s3:GetObject"
+                Resource: !Sub "${DataBucket.Arn}/bus-data/*"
+              - Effect: Allow
+                Action: "lambda:InvokeFunction"
+                Resource: !GetAtt DataFunction.Arn
+        - !If
+          - HasOneMap
+          - PolicyName: onemap-login
             PolicyDocument:
               Version: "2012-10-17"
               Statement:
@@ -143,7 +154,7 @@ Resources:
                   Resource:
                     - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${OneMapParameterPrefix}-email"
                     - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${OneMapParameterPrefix}-password"
-        - !Ref AWS::NoValue
+          - !Ref AWS::NoValue
 
   ApiFunction:
     Type: AWS::Lambda::Function
@@ -158,9 +169,83 @@ Resources:
         Variables:
           LTA_API_KEY: !Ref LtaApiKey
           ONEMAP_PARAM_PREFIX: !Ref OneMapParameterPrefix
+          BUS_DATA_BUCKET: !Ref DataBucket
+          BUS_DATA_FUNCTION: !Ref DataFunction
       Code:
         ZipFile: |
 @@APPFN@@
+
+  # ---------------------------------------------------------------- shared copy of LTA's bus lists, for new Lambdas
+  DataBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+
+  DataBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref DataBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource: [!GetAtt DataBucket.Arn, !Sub "${DataBucket.Arn}/*"]
+            Condition:
+              Bool: { "aws:SecureTransport": "false" }
+
+  DataFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: "sts:AssumeRole" }
+      ManagedPolicyArns: ["arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"]
+      Policies:
+        - PolicyName: write-bus-data
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ["s3:PutObject", "s3:DeleteObject"]
+                Resource: !Sub "${DataBucket.Arn}/bus-data/*"
+
+  DataFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      Description: Copies LTA's bus stops, routes and services to S3 (custom resource, and called by the API function)
+      Runtime: python3.12
+      Handler: index.handler
+      MemorySize: 512
+      Timeout: 300
+      Role: !GetAtt DataFunctionRole.Arn
+      Environment:
+        Variables:
+          LTA_API_KEY: !Ref LtaApiKey
+          BUS_DATA_BUCKET: !Ref DataBucket
+      Code:
+        ZipFile: |
+@@DATAFN@@
+
+  # Makes the first copy when the stack is deployed, and empties the bucket when it is deleted
+  BusData:
+    Type: Custom::BusData
+    DependsOn: DataBucketPolicy
+    Properties:
+      ServiceToken: !GetAtt DataFunction.Arn
+      ServiceTimeout: 330
+      Bucket: !Ref DataBucket
+      Version: "@@DATAID@@"      # changes with the code, so that a new format gets a new copy
 
   Api:
     Type: AWS::ApiGateway::RestApi
