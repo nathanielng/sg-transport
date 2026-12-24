@@ -24,7 +24,8 @@ def load_module(path, name):
 def app(tmp_path, monkeypatch):
     """build/app.py with its caches in a temp folder and every LTA call refused, so no test reaches the network."""
     monkeypatch.setenv("LTA_API_KEY", "test-key")
-    monkeypatch.delenv("ONEMAP_PARAM_PREFIX", raising=False)
+    for name in ("ONEMAP_PARAM_PREFIX", "BUS_DATA_BUCKET", "BUS_DATA_FUNCTION"):
+        monkeypatch.delenv(name, raising=False)
     module = load_module(ROOT / "build" / "app.py", "app_under_test")
     module.CACHE = str(tmp_path / "stops.json")
     module.ROUTES_CACHE = str(tmp_path / "routes.json")

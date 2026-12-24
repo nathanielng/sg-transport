@@ -95,3 +95,12 @@ def test_api_calls_go_to_the_lambda_code(served):
     status, headers, body = get(base + "/api/nearby?lat=1.3&lon=103.8&radius=0.5")
     assert status == 200 and json.loads(body) == {"ok": True} and headers["Content-Type"] == "application/json"
     assert fake.events[-1] == {"path": "/nearby", "queryStringParameters": {"lat": "1.3", "lon": "103.8", "radius": "0.5"}}
+
+
+def test_bus_data_is_fetched_at_start_and_a_failure_does_not_stop_the_server(server_module, capsys):
+    class App:
+        def network(self):
+            raise TimeoutError("LTA")
+
+    server_module.warm_up(App())
+    assert "tried again when you search" in capsys.readouterr().out

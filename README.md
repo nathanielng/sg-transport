@@ -65,7 +65,24 @@ CloudFront adds the API key on the server side, so the browser never sees it and
 | `GET /search?q=` | Up to 30 stops matching road name, description or code |
 | `GET /route?from=lat,lon&to=lat,lon` | Up to 3 journeys. Also takes `planner` (`onemap` or `own`, default `own`), `mode` (`both`, `bus` or `rail`), `walk` (metres, 100 to 1500, default 600) and, for `own`, `transfer` (minutes each change costs, 0 to 30, default 5) |
 
-The Lambda caches the stop list, bus routes and bus services in `/tmp` for 24 hours. The first call after a deploy or a long idle period fetches them all and can take over 15 s; if it times out with a 502, retrying works.
+#### Bus data on AWS
+
+Most routes need LTA's lists of bus stops, routes and services, which take about 88 calls to fetch. A copy of them is kept in a private S3 bucket, so that a new Lambda reads three files instead:
+
+- **Making it:** a second Lambda (`build/datafn.py`) fetches the lists and stores them, just after the first deployment, and after any that changes how they are fetched. A deployment does not wait for it, or fail if LTA does.
+- **Refreshing it:** the first request that finds the copy more than a day old uses it and asks for a new one in the background. The old one is used for 10 minutes at most before the Lambda looks again. After a long break, that first search uses lists as old as the break.
+- **Without it:** if the copy is missing, damaged or out of reach, the API fetches from LTA as before (4 to 12 s or more) and asks for a new copy.
+- **Access:** nobody but the two Lambdas is given access. The API can only read the copy and start the data function; the data function can only write and delete the copy.
+- **Cost:** well under a cent a month: less than 1 MB in S3, and a few requests and some seconds of Lambda time on days the app is used.
+
+To fetch a new copy yourself, for example after changing the LTA key:
+
+```bash
+aws lambda invoke --invocation-type Event --function-name $(aws cloudformation describe-stack-resource \
+  --stack-name <stack> --logical-resource-id DataFunction --query StackResourceDetail.PhysicalResourceId --output text) /dev/null
+```
+
+Each Lambda also keeps the lists in `/tmp` until they are a day old. `local_server.py` does the same in your temp folder, without S3, and starts fetching them as soon as it starts.
 
 ### Journey planning
 
@@ -106,7 +123,14 @@ The progress logic is the part of `bus-index.html` between the `<follow>` marks:
 
 #### Where the time goes
 
-Our planner takes about 0.1 s once it has the bus data. The slow search is the first one after a deploy or an idle period, when a new Lambda starts with an empty `/tmp`: it needs the bus stops, routes and services, which on a network of Singapore's size is 88 calls to LTA, in 11 rounds of 8, one round after another. At 0.3 s a call that is about 4 s; at 1 s, about 12 s. Saved searches avoid this only for a search already made. OneMap's time is mostly OneMap's own.
+Our planner takes about 0.1 s once it has the bus data. The slow search is the first one after a deploy or an idle period, when a new Lambda starts with an empty `/tmp`. Fetching the data from LTA takes 88 calls on a network of Singapore's size, in 11 rounds of 8; the [copy in S3](#bus-data-on-aws) takes three. OneMap's time is mostly OneMap's own.
+
+| First search, by how long LTA takes to answer a call | Fetching from LTA | With the copy |
+|---|---|---|
+| 0.3 s | 3.9 s | 1.1 s |
+| 1 s | 11.6 s | 1.3 s |
+
+These are from `tools/bench_cold_start.py`, on a computer with stand-ins for LTA and S3 (S3 answering in 0.05 s and 0.1 s). Lambda's own start-up comes on top of both.
 
 #### How our planner works
 
@@ -145,7 +169,7 @@ The MRT and LRT data comes from the page: `build/build.py` writes it into the La
 
 ```bash
 uv pip install -r requirements-dev.txt     # or: pip install -r requirements-dev.txt
-python3 -m pytest                          # about 130 tests, offline, in about 10 s
+python3 -m pytest                          # about 155 tests, offline, in about 10 s
 npm install --no-save jsdom                # optional, with Node.js: also tests the page's saved searches
 python3 -m pytest -m live                  # LTA DataMall for real, journey planner included: needs LTA_API_KEY in .env
 ```
@@ -159,6 +183,7 @@ The offline tests replace LTA and OneMap with fakes, and run the journey planner
 | `bus-index.html` | The web page |
 | `local_server.py` | Runs the app on your computer (option 1) |
 | `build/app.py` | API Lambda code |
+| `build/datafn.py` | Copies LTA's bus lists to S3, for new Lambdas |
 | `build/keyfn.py` | Custom resource: creates or reads the API key in Parameter Store |
 | `build/pagefn.py` | Custom resource: uploads the page and icon to S3 |
 | `build/template.tpl.yaml` | Template source, with placeholders |
@@ -167,6 +192,7 @@ The offline tests replace LTA and OneMap with fakes, and run the journey planner
 | `build/stations.py` | Refreshes the MRT and LRT station list and exits in the page from data.gov.sg |
 | `build/apple-touch-icon.png`, `build/icon.svg` | Home screen icon and its source |
 | `tools/bench_route.py` | Times the journey planner on random trips |
+| `tools/bench_cold_start.py` | Times a new Lambda's first search, with and without the copy in S3 |
 | `tools/compare_planners.py` | Compares the journey planner with an earlier commit's, for speed and answers |
 | `tools/synthetic_network.py` | A made-up Singapore-sized bus network, for testing without an LTA key |
 | `tests/` | The test suite (pytest); `pytest.ini` and `requirements-dev.txt` go with it |
