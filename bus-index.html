@@ -126,6 +126,18 @@
   .pin svg { display: block; filter: drop-shadow(0 2px 2px rgba(0,0,0,.4)); transform-origin: 50% 100%; transition: transform .12s; }
   .pin.open svg { transform: scale(1.25); }
   .me { width: 16px; height: 16px; border-radius: 50%; background: #2563eb; border: 3px solid #fff; box-shadow: 0 0 0 6px rgba(37,99,235,.25); }
+  .me.stale { background: #6b7280; box-shadow: 0 0 0 6px rgba(107,114,128,.25); }     /* the last known place, when the signal is lost */
+  /* location buttons, on every map */
+  .locate { position: absolute; right: 0.6rem; bottom: 1.6rem; z-index: 999; overflow: hidden; border-radius: 0.6rem; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+  .locate button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.1rem; width: 3.6rem; height: 3.1rem; padding: 0; border-radius: 0;
+    background: var(--bg); color: var(--accent); font-size: 0.7rem; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; touch-action: manipulation; }
+  .locate button + button { border-top: 1px solid var(--border); }
+  .locate button[aria-busy="true"] svg { animation: locating 1s linear infinite; }
+  .locate button[aria-pressed="true"] { background: #2563eb; color: #fff; }
+  @keyframes locating { to { transform: rotate(360deg); } }
+  .locate-note { position: absolute; left: 0.6rem; right: 4.8rem; bottom: 1.6rem; z-index: 999; width: fit-content; padding: 0.4rem 0.6rem; border-radius: 0.5rem; background: var(--bg); color: var(--text);
+    font-size: 0.8rem; box-shadow: 0 2px 8px rgba(0,0,0,.35); pointer-events: none; }
+  .locate-note:empty { display: none; }
   .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--bg); color: var(--text); }
   .leaflet-popup-content { margin: 0.7rem; width: 240px !important; }
   .popup-head { display: flex; align-items: flex-start; gap: 0.5rem; padding-right: 0.8rem; }
@@ -196,7 +208,8 @@
   .steps .also { color: var(--text-muted); font-size: 0.8rem; }
   .next-bus { margin-top: 0.15rem; font-size: 0.8rem; color: var(--eta); font-weight: 600; }
   .next-bus:empty { display: none; }
-  #route-map { height: 45vh; margin-top: 0.6rem; border-radius: 0.5rem; }
+  #route-map { height: 45vh; border-radius: 0.5rem; }
+  #route-map-wrap { margin-top: 0.6rem; }
   .end-pin { width: 14px; height: 14px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.5); }
 </style>
 </head>
@@ -249,7 +262,7 @@
         <button id="mrt-exits" type="button" class="exits-toggle" aria-pressed="false" hidden>Show exits</button>
         <button id="mrt-crowd" type="button" class="exits-toggle" aria-pressed="false" hidden>Show crowd levels</button>
       </div>
-      <div id="mrt-map"></div>
+      <div class="map-wrap"><div id="mrt-map"></div></div>
     </section>
     <section id="panel-route" hidden>
       <div class="route-end"><span class="dot from" aria-hidden="true"></span>
@@ -286,7 +299,7 @@
       <div id="route-status" class="note"></div>
       <button id="route-again" type="button" hidden>Search again</button>
       <div id="route-results"></div>
-      <div id="route-map" hidden></div>
+      <div id="route-map-wrap" class="map-wrap" hidden><div id="route-map"></div></div>
     </section>
     <section id="panel-map" hidden>
       <div id="map-status" class="note"></div>
@@ -353,8 +366,9 @@
 
     // ---- state
     let tab = "favorites";
-    let userLocation = null;
+    let userLocation = null;       // { lat, lon, accuracy in metres }
     let nearbyStops = [];
+    let nearbyAt = null;           // where you were when nearbyStops were fetched
     let areaStops = null;          // stops around the map centre after "Search this area"; null = stops around you
     let searchedCentre = null;     // map centre that the pins belong to
     const AREA_MAX = 10;
@@ -505,6 +519,7 @@
     function render() {
       renderFavorites();
       const list = (stops) => `<ul>${stops.map(stopRow).join("")}</ul>`;
+      if (userLocation) nearbyStops.sort((a, b) => fromMe(a.Latitude, a.Longitude) - fromMe(b.Latitude, b.Longitude));
       const mine = nearbyStops.filter((s) => isFavorite(s.BusStopCode));
       const others = nearbyStops.filter((s) => !isFavorite(s.BusStopCode));
       $("results").innerHTML = mine.length
@@ -622,35 +637,95 @@
     }
 
     // ---- location and nearby
+    const PRECISE = { enableHighAccuracy: true, timeout: 10000 };
+    function setUserLocation(p) {
+      userLocation = { lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy };
+      paintMe();
+      return userLocation;
+    }
     function getLocation() {
       return new Promise((resolve, reject) => {
         if (!navigator.geolocation) return reject(new Error("Geolocation is not supported by this browser."));
-        navigator.geolocation.getCurrentPosition(
-          (p) => { userLocation = { lat: p.coords.latitude, lon: p.coords.longitude }; resolve(userLocation); },
-          reject, { enableHighAccuracy: true, timeout: 10000 });
+        navigator.geolocation.getCurrentPosition((p) => resolve(setUserLocation(p)), reject, PRECISE);
       });
     }
 
+    // Live location, for any part of the page. Every position also updates userLocation and the dot on the maps.
+    //   minutes    stop by itself after this long; leave out for no limit
+    //   onFix      (userLocation) each position
+    //   onProblem  (error) no position for now; it keeps trying, unless location is refused
+    //   onTick     (ms left, or null without a limit) every second
+    //   onEnd      ("time", "refused" or "stopped") once, when it stops for any reason
+    // Returns { stop() }. While the page is hidden or the phone is locked, browsers give a page no positions,
+    // so it lets go of the GPS then, and starts again on return if there is time left.
+    function watchLocation({ minutes = null, onFix = () => {}, onProblem = () => {}, onTick = () => {}, onEnd = () => {} }) {
+      const until = minutes == null ? null : Date.now() + minutes * 60000;
+      let watching = null, timer = null, ended = false;
+      const pause = () => {
+        if (watching != null) navigator.geolocation.clearWatch(watching);
+        clearInterval(timer);
+        watching = timer = null;
+      };
+      const end = (reason) => {
+        if (ended) return;
+        ended = true;
+        pause();
+        document.removeEventListener("visibilitychange", onVisibility);
+        onEnd(reason);
+      };
+      const tick = () => {
+        if (until != null && Date.now() >= until) end("time");
+        else onTick(until == null ? null : until - Date.now());
+      };
+      const start = () => {
+        tick();
+        if (ended) return;
+        timer = setInterval(tick, 1000);
+        watching = navigator.geolocation.watchPosition(
+          (p) => { if (!ended) onFix(setUserLocation(p)); },
+          (e) => {
+            if (ended) return;
+            onProblem(e);
+            if (e.code === 1) end("refused");
+          }, PRECISE);
+      };
+      const onVisibility = () => { pause(); if (!document.hidden) start(); };
+      document.addEventListener("visibilitychange", onVisibility);
+      start();
+      return { stop: () => end("stopped") };
+    }
+
     let locating = false;
+    const sayNearby = (t) => { $("status").textContent = t; $("map-status").textContent = t; };
     async function findNearby() {
       if (locating) return;
       locating = true;
       $("locate").disabled = true;
-      const say = (t) => { $("status").textContent = t; $("map-status").textContent = t; };
-      say("Getting your location…");
+      sayNearby("Getting your location…");
       try {
-        const { lat, lon } = await getLocation();
-        say("Searching for nearby stops…");
-        nearbyStops = (await api(`/nearby?lat=${lat}&lon=${lon}&radius=0.5`)).stops;
-        say(nearbyStops.length ? `${nearbyStops.length} stops within 500 m` : "No bus stops found nearby.");
-        render();
-        if (tab === "map") renderMapMarkers();
+        await getLocation();
+        await loadNearby();
       } catch (e) {
-        say(`Could not find nearby stops: ${e.message}`);
+        sayNearby(`Could not find nearby stops: ${e.message}`);
       } finally {
         locating = false;
         $("locate").disabled = false;
       }
+    }
+    // The stops around you. fit: also move the map to show them all
+    let nearbySeq = 0;
+    async function loadNearby(fit = true) {
+      const seq = ++nearbySeq;
+      const at = userLocation;
+      sayNearby("Searching for nearby stops…");
+      const { stops } = await api(`/nearby?lat=${at.lat}&lon=${at.lon}&radius=0.5`);
+      if (seq !== nearbySeq) return;
+      nearbyAt = at;
+      // Distance from the API is from where you were then; drop it so the page shows the distance from where you are
+      nearbyStops = stops.map(({ Distance, ...s }) => s);
+      sayNearby(nearbyStops.length ? `${nearbyStops.length} stops within 500 m` : "No bus stops found nearby.");
+      render();
+      if (tab === "map") renderMapMarkers(fit);
     }
 
     // ---- map (Leaflet is loaded the first time the tab is opened)
@@ -687,10 +762,10 @@
       const code = stop.BusStopCode;
       const fav = isFavorite(code);
       const saved = getFavorites().find((f) => f.code === code);
-      const distance = distanceText(stop.Distance != null ? stop.Distance : fromMe(stop.Latitude, stop.Longitude));
+      const subtitle = () => [stop.RoadName, code, distanceText(fromMe(stop.Latitude, stop.Longitude))].filter(Boolean).join(" · ");
       const box = document.createElement("div");
       box.innerHTML = `<div class="popup-head"><div><strong>${esc((saved && customName(saved)) || stop.Description)}</strong>
-          <div class="sub">${esc([stop.RoadName, code, distance].filter(Boolean).join(" · "))}</div></div>
+          <div class="sub">${esc(subtitle())}</div></div>
           <button class="icon-btn" type="button"></button></div><div class="popup-arrivals"></div>
           <button type="button" class="popup-route" data-route-here>Route here</button>`;
       const star = box.querySelector("button");
@@ -718,6 +793,7 @@
       marker.on("popupopen", async () => {
         if (busLayer) busLayer.clearLayers();
         marker.getElement().classList.add("open");
+        box.querySelector(".sub").textContent = subtitle();       // you may have moved since the pin was drawn
         const target = box.querySelector(".popup-arrivals");
         target.textContent = "Loading arrivals…";
         target.innerHTML = (await arrivalsHtml(code)) + timesPart(code);
@@ -780,6 +856,7 @@
         L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&copy; OpenStreetMap contributors, LTA" }).addTo(map);
         map.on("zoomend", showStations);
         showStations();
+        addLocateButtons("map", map, 16);
       }
       setTimeout(() => map.invalidateSize(), 50);
       renderMapMarkers();
@@ -796,13 +873,12 @@
       map.closePopup();
       map.fitBounds(L.latLngBounds([at, to]), { padding: [70, 70], maxZoom: 17 });
     }
-    function renderMapMarkers() {
+    function renderMapMarkers(fit = true) {
       if (!map) return;
       if (busLayer) busLayer.clearLayers();
       markers.forEach((m) => map.removeLayer(m));
       markers = [];
       stopMarkers = [];
-      if (userLocation) markers.push(L.marker([userLocation.lat, userLocation.lon], { icon: L.divIcon({ className: "pin", html: '<div class="me"></div>', iconSize: [16, 16] }), interactive: false }).addTo(map));
       const list = areaStops || nearbyStops;
       list.forEach(addStopMarker);
       // favorites further away are on the map too, without widening the initial view
@@ -810,10 +886,11 @@
       getFavorites().filter((f) => f.lat != null && !shown.has(f.code)).forEach((f) =>
         addStopMarker({ BusStopCode: f.code, Description: f.description, RoadName: f.roadName, Latitude: f.lat, Longitude: f.lon }));
       if (!areaStops && nearbyStops.length) {
+        $("search-area").hidden = true;
+        if (!fit || following) { searchedCentre = L.latLng(nearbyAt.lat, nearbyAt.lon); return; }     // the map stays with you
         const bounds = L.latLngBounds(nearbyStops.map((s) => [s.Latitude, s.Longitude]));
         if (userLocation) bounds.extend([userLocation.lat, userLocation.lon]);
         searchedCentre = bounds.getCenter();
-        $("search-area").hidden = true;
         map.fitBounds(bounds, { padding: [30, 40] });
       }
     }
@@ -839,6 +916,167 @@
       }
     }
     $("search-area").addEventListener("click", searchArea);
+
+    // ---- you on the maps: a dot, a button that finds you again, and one that follows you for a while
+    const FOLLOW_MINUTES = 5;      // following stops by itself after this long
+    const VAGUE_METRES = 100;      // a location less sure than this gets a warning
+    const MOVED_METRES = 100;      // this far from where the nearby stops were fetched, Refresh fetches them again
+    const views = {};              // map element id -> { id, map, zoom, me, circle, refresh, follow, note }
+    let following = null;          // { view, watch, centring, found }
+    const targetSvg = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 2v3.500M12 18.500V22M2 12h3.500M18.500 12H22"/></svg>';
+    const arrowSvg = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M20.500 3.500L3.500 10.500l7.500 2.500 2.500 7.500z"/></svg>';
+    const stopSvg = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>';
+
+    function paintMe(stale = false) {
+      if (!userLocation) return;
+      const at = [userLocation.lat, userLocation.lon], radius = userLocation.accuracy || 0;
+      Object.values(views).forEach((v) => {
+        if (!v.me) {
+          v.circle = L.circle(at, { radius, weight: 1, color: "#2563eb", opacity: 0.4, fillOpacity: 0.08, interactive: false }).addTo(v.map);
+          v.me = L.marker(at, { icon: L.divIcon({ className: "pin", html: '<div class="me"></div>', iconSize: [16, 16] }), interactive: false }).addTo(v.map);
+        }
+        v.circle.setLatLng(at).setRadius(radius);
+        v.me.setLatLng(at);
+        v.me.getElement().firstChild.classList.toggle("stale", stale);
+      });
+    }
+
+    function locationProblem(e) {
+      if (window.isSecureContext === false) return "Browsers only share your location with pages opened over https.";
+      if (e.code === 1) return "This page is not allowed to see your location. Allow it in your phone's or browser's location settings, then try again.";
+      if (e.code === 2 || e.code === 3) return "Your location can't be found just now. The signal may be weak.";
+      return e.message;
+    }
+    const WAITING = "Still waiting for your location. If you were not asked to allow it, try opening this page in your browser instead of from the home screen.";
+    const vague = () => (userLocation.accuracy > VAGUE_METRES
+      ? `Your location is only accurate to about ${distanceText(userLocation.accuracy)}. If that stays, check that precise location is on for your browser.` : "");
+
+    // Notes about what just happened go away by themselves; problems stay until something changes.
+    function sayOnMap(v, text, passing = false) {
+      clearTimeout(v.noteTimer);
+      if (v.note.textContent !== text) v.note.textContent = text;
+      if (passing) v.noteTimer = setTimeout(() => (v.note.textContent = ""), 5000);
+    }
+
+    // How far the dot is from the middle of the map, in pixels
+    function offCentre(v) {
+      const p = v.map.latLngToContainerPoint([userLocation.lat, userLocation.lon]), size = v.map.getSize();
+      return Math.hypot(p.x - size.x / 2, p.y - size.y / 2);
+    }
+    function centreOnMe(v, zoom = v.map.getZoom()) {
+      // the pins still belong to about here: no need to offer another search
+      if (v.id === "map" && !areaStops && nearbyAt && fromMe(nearbyAt.lat, nearbyAt.lon) < MOVED_METRES) searchedCentre = L.latLng(userLocation.lat, userLocation.lon);
+      v.moving = true;             // this move is ours, not the person's
+      v.map.setView([userLocation.lat, userLocation.lon], zoom, { animate: false });
+      v.moving = false;
+    }
+
+    async function refreshLocation(v) {
+      if (v.busy) return;
+      v.busy = true;
+      v.refresh.setAttribute("aria-busy", "true");
+      const done = () => { v.busy = false; v.refresh.setAttribute("aria-busy", "false"); };
+      sayOnMap(v, "Getting your location…");
+      let late = false;
+      const patience = setTimeout(() => { late = true; done(); sayOnMap(v, WAITING); }, 15000);      // iPhones can stay silent, without an error
+      try {
+        await getLocation();
+        if (late) return sayOnMap(v, "");
+        if (following) following.centring = true;
+        centreOnMe(v, Math.max(v.map.getZoom(), v.zoom));
+        sayOnMap(v, vague());
+        if (v.id === "map" && (areaStops || !nearbyAt || fromMe(nearbyAt.lat, nearbyAt.lon) >= MOVED_METRES)) {
+          areaStops = null;
+          try { await loadNearby(false); } catch (e) { sayNearby(`Could not find nearby stops: ${e.message}`); }
+        }
+      } catch (e) {
+        if (!late) sayOnMap(v, locationProblem(e));
+      } finally {
+        clearTimeout(patience);
+        if (!late) done();
+      }
+    }
+
+    function paintFollow(v, left) {
+      const on = left != null;
+      const s = Math.ceil((left || 0) / 1000);
+      v.follow.setAttribute("aria-pressed", String(on));
+      if (on !== v.followOn) v.follow.innerHTML = `${on ? stopSvg : arrowSvg}<span></span>`;
+      v.followOn = on;
+      v.follow.querySelector("span").textContent = on ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : "Follow";
+      v.follow.title = on ? "Stop following my location" : `Follow my location for ${FOLLOW_MINUTES} minutes`;
+      v.follow.setAttribute("aria-label", v.follow.title);
+    }
+    // Stops following. id: only if it is on that map
+    function stopFollowing(id) {
+      if (following && (!id || following.view.id === id)) following.watch.stop();
+    }
+    function startFollowing(v) {
+      if (!navigator.geolocation) return sayOnMap(v, "Geolocation is not supported by this browser.");
+      stopFollowing();
+      const f = following = { view: v, watch: null, centring: true, found: false };
+      const began = Date.now();
+      sayOnMap(v, "Getting your location…");
+      f.watch = watchLocation({
+        minutes: FOLLOW_MINUTES,
+        onFix() {
+          const first = !f.found;
+          f.found = true;
+          // an open popup is being read, and a finger may be on the map: leave both alone
+          if (first) centreOnMe(v, Math.max(v.map.getZoom(), v.zoom));
+          else if (f.centring && !v.touched && !v.popup && offCentre(v) > 20) centreOnMe(v);
+          const text = vague();
+          if (first || f.trouble) sayOnMap(v, text || (first ? `Following you for ${FOLLOW_MINUTES} minutes. Tap ■ to stop.` : ""), !text);
+          else if (text !== f.vague) sayOnMap(v, text);
+          f.trouble = false;
+          f.vague = text;
+          if (first && v.id === "map" && !nearbyAt && !locating) loadNearby(false).catch((e) => sayNearby(`Could not find nearby stops: ${e.message}`));
+        },
+        onProblem(e) {
+          f.trouble = true;
+          paintMe(true);
+          sayOnMap(v, locationProblem(e) + (e.code !== 1 && userLocation ? " The grey dot is where you were last." : ""));
+        },
+        onTick(left) {
+          paintFollow(v, left);
+          if (!f.found && !f.trouble && Date.now() - began > 15000) sayOnMap(v, WAITING);
+        },
+        onEnd(reason) {
+          following = null;
+          paintFollow(v, null);
+          if (reason === "time") sayOnMap(v, `Stopped following after ${FOLLOW_MINUTES} minutes. Tap Follow to go on.`);
+          if (reason === "stopped") sayOnMap(v, "");
+        },
+      });
+    }
+
+    function addLocateButtons(id, onMap, zoom) {
+      const wrap = $(id).parentElement;
+      const box = Object.assign(document.createElement("div"), { className: "locate" });
+      box.innerHTML = `<button type="button" data-locate="refresh" title="Refresh my location" aria-label="Refresh my location">${targetSvg}<span>Refresh</span></button><button type="button" data-locate="follow"></button>`;
+      const note = Object.assign(document.createElement("div"), { className: "locate-note" });
+      note.setAttribute("role", "status");
+      wrap.append(note, box);
+      const v = views[id] = { id, map: onMap, zoom, note, refresh: box.firstChild, follow: box.lastChild, touched: false, popup: false, moving: false };
+      paintFollow(v, null);
+      paintMe();
+      v.refresh.addEventListener("click", () => refreshLocation(v));
+      v.follow.addEventListener("click", () => (following && following.view === v ? stopFollowing() : startFollowing(v)));
+      // Once the map is moved away from you, following keeps the dot going but leaves the map where it was put.
+      const letGo = () => {
+        if (!following || following.view !== v || !following.centring || !following.found) return;
+        following.centring = false;
+        sayOnMap(v, "Your dot still follows you. Tap Refresh to bring the map back to it.", true);
+      };
+      onMap.on("popupopen", () => (v.popup = true));
+      onMap.on("popupclose", () => (v.popup = false));
+      onMap.on("movestart zoomstart", () => { if (!v.moving) v.touched = true; });
+      onMap.on("dragstart", letGo);
+      onMap.on("moveend", () => {
+        v.touched = false;
+        if (!v.moving && !v.popup && userLocation && offCentre(v) > 40) letGo();
+      });
+    }
 
     // ---- MRT map: lines from the timetable, stations grouped by name
     let mrtMap = null;
@@ -972,6 +1210,7 @@
         mrtMap.invalidateSize();
         mrtMap.fitBounds(L.latLngBounds(stations.map((s) => [s.lat, s.lon])), { padding: [10, 10] });
         setTimeout(labels, 0);
+        addLocateButtons("mrt-map", mrtMap, 14);
       }
       setTimeout(() => mrtMap.invalidateSize(), 50);
     }
@@ -1096,7 +1335,7 @@
     // A stop or station picked from another tab becomes the destination; start from here if we know where that is.
     function routeTo(place) {
       routeEnds.to = place;
-      if (!routeEnds.from && userLocation) routeEnds.from = { name: "My location", lat: userLocation.lat, lon: userLocation.lon, here: true };
+      if ((!routeEnds.from || routeEnds.from.here) && userLocation) routeEnds.from = { name: "My location", lat: userLocation.lat, lon: userLocation.lon, here: true };
       if (map) map.closePopup();
       showTab("route");
       if (!routeEnds.from) $("route-from").focus();
@@ -1266,12 +1505,14 @@
 
     async function drawJourney() {
       const j = routeJourneys[routeOpen];
-      $("route-map").hidden = !j;
+      $("route-map-wrap").hidden = !j;
+      if (!j) stopFollowing("route-map");
       if (!j) return;
       try { await loadLeaflet(); } catch (e) { return; }
       if (!routeMap) {
         routeMap = L.map("route-map").setView([1.3521, 103.8198], 12);
         L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&copy; OpenStreetMap contributors, LTA, OneMap" }).addTo(routeMap);
+        addLocateButtons("route-map", routeMap, 16);
       }
       routeMap.invalidateSize();
       if (routeLayer) routeLayer.remove();
@@ -1351,6 +1592,7 @@
     // ---- tabs and search
     function showPanel(name) {
       ["search", "favorites", "nearby", "map", "mrt", "route"].forEach((p) => ($(`panel-${p}`).hidden = p !== name));
+      if (following && $(following.view.id).closest("section").id !== `panel-${name}`) stopFollowing();      // its map is out of sight
       document.body.classList.toggle("wide", name === "mrt");        // on a large screen the MRT map gets more room
       if (name === "mrt" && mrtMap) setTimeout(() => mrtMap.invalidateSize(), 50);
     }

@@ -24,6 +24,7 @@ Singapore bus stops, live bus arrivals, MRT and LRT stations and service alerts,
 - **Favorites** tab: stops within 250 m of each other are grouped, nearest group first. Tap a name to rename it; removal can be undone
 - **Nearby** tab: stops within 500 m of you, with your favorites in their own section
 - **Map** tab: pins for nearby stops, plus amber star pins for all your favorites. Tap a pin for arrivals and to add or remove a favorite. After moving the map, **Search this area** shows up to 10 stops nearest its centre (within 1 km)
+- Every map (**Map**, **MRT** and **Route**) has two location buttons. **Refresh** finds you again and centres the map on you; on **Map** it also fetches the stops around you if you have moved 100 m or more. **Follow** keeps the map on you as you move, and stops by itself after 5 minutes (`FOLLOW_MINUTES` in `bus-index.html`), when you tap it again, or when you leave that map. Drag the map and it stays where you put it, while your dot keeps moving; Refresh brings it back. Following pauses while the page is hidden or the phone is locked. The page needs https for any of this
 - Searching a station name lists matching MRT and LRT stations; pick one for the bus stops within 500 m. Zoom in on the map to see stations
 - Arrivals show the next three buses for each service and where the first is heading. Each tile says whether that bus has seats, standing room or limited standing, and marks wheelchair-accessible and double-deck buses. Italic times come from the timetable, not live tracking
 - In a **Map** popup, tap a bus to see where it is right now
@@ -130,7 +131,7 @@ The MRT and LRT data comes from the page: `build/build.py` writes it into the La
 ```bash
 uv pip install -r requirements-dev.txt     # or: pip install -r requirements-dev.txt
 python3 -m pytest                          # about 130 tests, offline, in about 10 s
-npm install --no-save jsdom                # optional, with Node.js: also tests the page's saved searches
+npm install --no-save jsdom                # optional, with Node.js: also tests the page's saved searches and location buttons
 python3 -m pytest -m live                  # LTA DataMall for real, journey planner included: needs LTA_API_KEY in .env
 ```
 
