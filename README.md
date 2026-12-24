@@ -31,7 +31,8 @@ Singapore bus stops, live bus arrivals, MRT and LRT stations and service alerts,
 - **MRT** tab: a map of every MRT and LRT line in its official colour, with stations. Tap a station for its codes and the bus stops near it; tap a line in the key to pick it out, and a **Show crowd levels** button colours its stations by how busy they are now. Zoom in far enough and a **Show exits** button lists the station exits (A, B, C and so on), each with its own bus stops nearby
 - **Route** tab: journeys between two stops, stations, postal codes, places or your location, by bus, MRT and LRT or a mix. See [Journey planning](#journey-planning). A **Route here** button in map popups starts one
 - A warning button appears in the header when LTA has train or bus notices, and turns red during a train disruption
-- Favorites and the light/dark theme stay in the browser's `localStorage`
+- **History** on the Route tab keeps finished searches for 2 hours, 24 hours (the default) or 7 days, so the same search again is answered at once. See [Saved searches](#saved-searches)
+- Favorites, saved route searches and the light/dark theme stay in the browser's `localStorage`
 - Has an iPhone home screen icon
 
 ### Three ways to run it
@@ -78,6 +79,21 @@ The **Route** tab has a toggle between two planners. Both give the same kind of 
 
 If OneMap is not set up, the page switches to our planner and says so.
 
+#### Saved searches
+
+Finished searches are kept in the browser, and reused when both ends, the planner and its options are the same. "My location" counts as the same within 25 m. **History** sets how long they are kept (or turns saving off), clears them, and downloads them as a JSON file.
+
+- A reused result says when it was worked out. Its waits, and which services run, are for that time, so **Search again** asks the planner afresh.
+- Live bus arrivals are never saved. They are fetched each time a journey is shown.
+- At most 50 searches are kept, and older ones make way when the browser runs out of space. Failed searches and ones that found nothing are not kept.
+- The history and the downloaded file include the places searched for, "My location" among them. They are not sent anywhere.
+
+#### Where the time goes
+
+Our planner takes about 0.1 s once it has the bus data. The slow search is the first one after a deploy or an idle period, when a new Lambda starts with an empty `/tmp`: it needs the bus stops, routes and services, which on a network of Singapore's size is 88 calls to LTA, in 11 rounds of 8, one round after another. At 0.3 s a call that is about 4 s; at 1 s, about 12 s. Saved searches avoid this only for a search already made. OneMap's time is mostly OneMap's own.
+
+#### How our planner works
+
 Our planner (`plan_own` in `build/app.py`) uses RAPTOR, a standard public transport routing method (Delling, Pajor and Werneck, 2012), with average waits in place of a timetable. Each round scans whole bus services stop by stop, and searches each MRT and LRT line (a small graph, so branches and loops work). Round *k* gives the quickest journey with *k* rides, so one search gives the quickest journey for each number of changes, up to seven. The change cost then ranks those journeys; it is not part of the search. If that gives fewer than three journeys, it searches again without the best journey's longest ride.
 
 - Walks link stops and stations up to 400 m apart, and come only between two rides; a walk to a station is measured to its nearest exit.
@@ -114,10 +130,11 @@ The MRT and LRT data comes from the page: `build/build.py` writes it into the La
 ```bash
 uv pip install -r requirements-dev.txt     # or: pip install -r requirements-dev.txt
 python3 -m pytest                          # about 130 tests, offline, in about 10 s
+npm install --no-save jsdom                # optional, with Node.js: also tests the page's saved searches
 python3 -m pytest -m live                  # LTA DataMall for real, journey planner included: needs LTA_API_KEY in .env
 ```
 
-The offline tests replace LTA and OneMap with fakes, and run the journey planner on a small hand-built network, where the right answers are known, and on the made-up network in `tools/synthetic_network.py`. They also check that `bus-stop-finder.yaml` matches what `build/build.py` makes. The live tests are skipped when no key is set.
+The offline tests replace LTA and OneMap with fakes, and run the journey planner on a small hand-built network, where the right answers are known, and on the made-up network in `tools/synthetic_network.py`. They also check that `bus-stop-finder.yaml` matches what `build/build.py` makes. The live tests are skipped when no key is set, and the page tests (`tests/page/`) when Node.js or jsdom is missing.
 
 ### Files
 

@@ -17,3 +17,4 @@ resume.sh
 
 # macOS folder metadata
 .DS_Store
+node_modules/
