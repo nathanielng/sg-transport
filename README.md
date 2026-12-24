@@ -131,7 +131,7 @@ The MRT and LRT data comes from the page: `build/build.py` writes it into the La
 ```bash
 uv pip install -r requirements-dev.txt     # or: pip install -r requirements-dev.txt
 python3 -m pytest                          # about 130 tests, offline, in about 10 s
-npm install --no-save jsdom                # optional, with Node.js: also tests the page's saved searches and location buttons
+npm install --no-save jsdom                # optional, with Node.js: also tests the page's saved searches
 python3 -m pytest -m live                  # LTA DataMall for real, journey planner included: needs LTA_API_KEY in .env
 ```
 
