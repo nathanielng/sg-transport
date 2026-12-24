@@ -159,12 +159,21 @@
   #route-suggest { margin-top: 0.3rem; }
   #route-suggest:empty { display: none; }
   #route-suggest .place { margin-top: 0.25rem; padding: 0.4rem 0.6rem; }
-  .route-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-top: 0.6rem; }
+  .route-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; margin-top: 0.6rem; }
   .seg { display: inline-flex; padding: 0.15rem; border-radius: 0.55rem; background: var(--toggle-bg); }
   .seg button { padding: 0.3rem 0.75rem; background: none; color: var(--toggle-text); font-size: 0.85rem; }
   .seg button[aria-checked="true"] { background: var(--accent); color: var(--accent-text); font-weight: 600; }
-  .route-bar .exits-toggle { margin: 0; }
+  .route-bar .exits-toggle { margin: 0; padding: 0.3rem 0.6rem; }
   #route-options { display: grid; gap: 0.45rem; margin-top: 0.5rem; padding: 0.55rem 0.7rem; border-radius: 0.5rem; background: var(--chip); font-size: 0.85rem; }
+  #route-history { margin-top: 0.5rem; padding: 0.55rem 0.7rem; border-radius: 0.5rem; background: var(--chip); font-size: 0.85rem; }
+  #route-history label { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; }
+  #route-history select { font: inherit; padding: 0.2rem 0.3rem; border-radius: 0.4rem; border: 1px solid var(--input-border); background: var(--bg); color: var(--text); }
+  #route-history .hint { margin-top: 0.4rem; color: var(--text-muted); font-size: 0.75rem; }
+  .history-buttons { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem; }
+  .history-buttons button { padding: 0.35rem 0.7rem; }
+  .history-buttons button:disabled { opacity: 0.45; cursor: default; }
+  #route-again { margin-top: 0.4rem; padding: 0.3rem 0.7rem; font-size: 0.85rem; }
+  .route-toggles { display: flex; gap: 0.35rem; }
   #route-options label { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; }
   #route-options select { font: inherit; padding: 0.2rem 0.3rem; border-radius: 0.4rem; border: 1px solid var(--input-border); background: var(--bg); color: var(--text); }
   #route-options input[type="range"] { width: 9rem; padding: 0; }
@@ -255,7 +264,10 @@
           <button type="button" role="radio" data-planner="onemap" title="OneMap's planner, which knows the timetables">OneMap</button>
           <button type="button" role="radio" data-planner="own" title="Our planner, built from LTA's bus routes and the MRT map">Our planner</button>
         </div>
-        <button id="route-options-toggle" type="button" class="exits-toggle" aria-expanded="false" aria-controls="route-options">Options</button>
+        <div class="route-toggles">
+          <button id="route-history-toggle" type="button" class="exits-toggle" aria-expanded="false" aria-controls="route-history">History</button>
+          <button id="route-options-toggle" type="button" class="exits-toggle" aria-expanded="false" aria-controls="route-options">Options</button>
+        </div>
       </div>
       <div id="route-options" hidden>
         <label>Travel by <select id="route-mode"><option value="both">Bus and train</option><option value="bus">Bus only</option><option value="rail">Train only</option></select></label>
@@ -263,7 +275,16 @@
         <label data-own>Each change costs <span><input id="route-transfer" type="range" min="0" max="20" step="1" /> <output id="route-transfer-out"></output></span></label>
         <div class="hint" data-own>Raise this to prefer journeys with fewer changes, even if they take longer.</div>
       </div>
+      <div id="route-history" hidden>
+        <label>Keep searches for <select id="route-keep"><option value="0">Don't keep</option><option value="2">2 hours</option><option value="24">24 hours</option><option value="168">7 days</option></select></label>
+        <div class="history-buttons">
+          <button id="history-download" type="button">Download</button>
+          <button id="history-clear" type="button">Clear history</button>
+        </div>
+        <div id="history-note" class="hint" role="status"></div>
+      </div>
       <div id="route-status" class="note"></div>
+      <button id="route-again" type="button" hidden>Search again</button>
       <div id="route-results"></div>
       <div id="route-map" hidden></div>
     </section>
@@ -957,9 +978,9 @@
 
     // ---- journey planner: two planners behind one form, chosen with the toggle
     const ROUTE_KEY = "routeSettings";
-    const route = Object.assign({ planner: "onemap", mode: "both", walk: "600", transfer: 5 },
+    const route = Object.assign({ planner: "onemap", mode: "both", walk: "600", transfer: 5, keep: "24" },
       (() => { try { return JSON.parse(localStorage.getItem(ROUTE_KEY)) || {}; } catch { return {}; } })());
-    const routeEnds = { from: null, to: null };     // { name, lat, lon, code }
+    const routeEnds = { from: null, to: null };     // { name, lat, lon, code, here }; here = your location
     let routeField = null;                           // "from" or "to": the box the suggestions are for
     let routeChoices = [];
     let routeJourneys = [];
@@ -969,7 +990,10 @@
     let routeMap = null;
     let routeLayer = null;
     let onemapMissing = false;
-    const saveRoute = () => localStorage.setItem(ROUTE_KEY, JSON.stringify({ planner: route.planner, mode: route.mode, walk: route.walk, transfer: route.transfer }));
+    function saveRoute() {
+      const { planner, mode, walk, transfer, keep } = route;
+      try { localStorage.setItem(ROUTE_KEY, JSON.stringify({ planner, mode, walk, transfer, keep })); } catch (e) { /* storage is off or full: the settings last until the page closes */ }
+    }
     const lineName = (code) => (NETWORK.lines[code] || {}).name || code;
     // OneMap writes stop names in capitals
     const tidy = (name) => (name && name === name.toUpperCase()
@@ -991,10 +1015,88 @@
       if (routeMap) setTimeout(() => routeMap.invalidateSize(), 50);
     }
 
+    // ---- saved searches: finished journeys, kept in this browser so the same search is answered at once.
+    // Live bus arrivals are never part of them: nextBuses() asks for those each time a journey is shown.
+    const HISTORY_KEY = "routeHistory";
+    const HISTORY_VERSION = 1;         // raise this when what /route returns or what is saved changes shape: older history is dropped
+    const HISTORY_MAX = 50;            // searches
+    const HISTORY_CHARS = 1000000;     // about a fifth of what browsers allow a site, so favorites always have room
+    const HERE_METRES = 25;            // GPS moves a little between searches: this close is the same "My location"
+
+    let historyRefused = false;        // the browser would not store the last search
+
+    const keepMs = () => Number(route.keep) * 3600000;
+
+    // Newest first. Reads storage each time, as another tab may have changed it.
+    function readHistory() {
+      let saved;
+      try { saved = JSON.parse(localStorage.getItem(HISTORY_KEY)); } catch (e) { return []; }
+      if (!saved || saved.version !== HISTORY_VERSION || !Array.isArray(saved.searches)) return [];
+      const age = (s) => Date.now() - s.at;
+      return saved.searches.filter((s) => s && s.from && s.to && Array.isArray(s.journeys) && age(s) >= 0 && age(s) < keepMs());
+    }
+    // Returns whether the newest search was stored. When space runs out, the oldest searches go first.
+    function writeHistory(searches) {
+      const list = searches.slice(0, HISTORY_MAX);
+      try {
+        while (list.length) {
+          const text = JSON.stringify({ version: HISTORY_VERSION, searches: list });
+          try {
+            if (text.length <= HISTORY_CHARS) { localStorage.setItem(HISTORY_KEY, text); return true; }
+          } catch (e) { /* full: try again with fewer */ }
+          list.length = Math.floor(list.length / 2);
+        }
+        localStorage.removeItem(HISTORY_KEY);
+      } catch (e) { /* storage is off: every search is asked afresh */ }
+      return false;
+    }
+    // Deletes what is too old, or was saved by another version of the page.
+    function tidyHistory() {
+      const kept = readHistory();
+      try { if (localStorage.getItem(HISTORY_KEY)) writeHistory(kept); } catch (e) { /* storage is off */ }
+      return kept;
+    }
+
+    const searchNow = () => ({ from: { ...routeEnds.from }, to: { ...routeEnds.to }, planner: route.planner, mode: route.mode, walk: Number(route.walk),
+      transfer: route.planner === "own" ? Number(route.transfer) : null });     // OneMap has no change cost
+    const sameEnd = (a, b) => (a.here && b.here ? metres(a.lat, a.lon, b.lat, b.lon) <= HERE_METRES : !a.here === !b.here && a.lat === b.lat && a.lon === b.lon);
+    const sameSearch = (a, b) => ["planner", "mode", "walk", "transfer"].every((k) => a[k] === b[k]) && sameEnd(a.from, b.from) && sameEnd(a.to, b.to);
+
+    function saveSearch(search, data) {
+      if (!keepMs() || !(data.journeys || []).length) return;     // "nothing found" is worth asking again
+      historyRefused = !writeHistory([{ at: Date.now(), ...search, walkWidened: data.walkWidened || null, journeys: data.journeys }, ...readHistory().filter((s) => !sameSearch(s, search))]);
+      paintHistory();
+    }
+
+    function savedAt(at) {
+      const when = new Date(at);
+      const time = when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      return when.toDateString() === new Date().toDateString() ? `${time} today` : `${time} on ${when.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}`;
+    }
+
+    function paintHistory(message) {
+      const count = tidyHistory().length;
+      $("route-keep").value = route.keep;
+      $("history-download").disabled = $("history-clear").disabled = !count;
+      $("history-note").textContent = [message, keepMs() ? `${count || "No"} saved search${count === 1 ? "" : "es"} in this browser.` : "Searches are not being saved.",
+        historyRefused && keepMs() ? "This browser did not let the page store the last search." : "",
+        keepMs() ? "The same search again shows the saved journeys, with live bus times." : ""].filter(Boolean).join(" ");
+    }
+
+    function downloadHistory() {
+      const searches = tidyHistory().map(({ at, ...s }) => ({ searchedAt: new Date(at).toISOString(), ...s }));
+      const url = URL.createObjectURL(new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), searches }, null, 2)], { type: "application/json" }));
+      const link = Object.assign(document.createElement("a"), { href: url, download: `route-searches-${new Date().toISOString().slice(0, 10)}.json` });
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    }
+
     // A stop or station picked from another tab becomes the destination; start from here if we know where that is.
     function routeTo(place) {
       routeEnds.to = place;
-      if (!routeEnds.from && userLocation) routeEnds.from = { name: "My location", lat: userLocation.lat, lon: userLocation.lon };
+      if (!routeEnds.from && userLocation) routeEnds.from = { name: "My location", lat: userLocation.lat, lon: userLocation.lon, here: true };
       if (map) map.closePopup();
       showTab("route");
       if (!routeEnds.from) $("route-from").focus();
@@ -1044,7 +1146,7 @@
       if (c.here) {
         $(`route-${end}`).value = "Finding you…";
         try { await getLocation(); } catch (e) { $(`route-${end}`).value = ""; $("route-status").textContent = `Location unavailable: ${e.message}`; return; }
-        routeEnds[end] = { name: "My location", lat: userLocation.lat, lon: userLocation.lon };
+        routeEnds[end] = { name: "My location", lat: userLocation.lat, lon: userLocation.lon, here: true };
       } else {
         routeEnds[end] = { name: c.name, lat: c.lat, lon: c.lon, code: c.code };
       }
@@ -1056,13 +1158,18 @@
     }
 
     // ---- asking a planner
-    async function planRoute() {
+    // Answers from the saved searches when it can; fresh = true always asks the planner.
+    async function planRoute(fresh = false) {
       paintRouteForm();
-      const { from, to } = routeEnds;
-      if (!from || !to) return;
+      if (!routeEnds.from || !routeEnds.to) return;
       const seq = ++routeSeq;
+      const search = searchNow();
+      const saved = readHistory().find((s) => sameSearch(s, search));
+      if (saved && !fresh) return showJourneys(saved, saved.at);
+      $("route-again").hidden = true;
       $("route-status").textContent = route.planner === "own" ? "Planning…" : "Asking OneMap…";
       $("route-results").innerHTML = "";
+      const { from, to } = search;
       const q = new URLSearchParams({ from: `${from.lat},${from.lon}`, to: `${to.lat},${to.lon}`, planner: route.planner, mode: route.mode, walk: route.walk, transfer: route.transfer });
       let data;
       try {
@@ -1074,20 +1181,30 @@
           onemapMissing = true;
           route.planner = "own";
           saveRoute();
-          return planRoute();
+          return planRoute(fresh);
         }
-        $("route-status").textContent = `Could not plan the journey: ${e.message}`;
+        const failed = `Could not plan the journey: ${e.message}`;
+        if (saved) return showJourneys(saved, saved.at, `${failed}.`);
+        $("route-status").textContent = failed;
         return;
       }
-      if (seq !== routeSeq) return;
+      saveSearch(search, data);           // even if another search has started since: this one is finished too
+      if (seq === routeSeq) showJourneys(data);
+    }
+
+    // savedTime: when these journeys were worked out, if they come from the saved searches
+    function showJourneys(data, savedTime, problem) {
       routeJourneys = data.journeys || [];
       routeOpen = 0;
-      const notes = [];
+      const notes = problem ? [problem] : [];
+      if (savedTime) notes.push(`Saved result from ${savedAt(savedTime)}. Its times, and which services run, are for then and may have changed.`);
       if (onemapMissing && route.planner === "own") notes.push("OneMap planning is not set up on this server, so this is our planner.");
       if (data.walkWidened) notes.push(`Nothing runs within ${route.walk} m, so these allow up to ${distanceText(data.walkWidened)} on foot.`);
       if (!routeJourneys.length) notes.push("No journeys found. Try a longer walk, or the other planner.");
-      else notes.push(route.planner === "own" ? "Estimated times, from distances and LTA's bus frequencies." : "Times from OneMap's timetable, leaving now.");
+      else if (route.planner === "own") notes.push("Estimated times, from distances and LTA's bus frequencies.");
+      else notes.push(savedTime ? "Times from OneMap's timetable." : "Times from OneMap's timetable, leaving now.");
       $("route-status").textContent = notes.join(" ");
+      $("route-again").hidden = !savedTime;
       renderJourneys();
     }
 
@@ -1210,6 +1327,16 @@
       $("route-options").hidden = !$("route-options").hidden;
       $("route-options-toggle").setAttribute("aria-expanded", String(!$("route-options").hidden));
     });
+    $("route-again").addEventListener("click", () => planRoute(true));
+    $("route-history-toggle").addEventListener("click", () => {
+      $("route-history").hidden = !$("route-history").hidden;
+      $("route-history-toggle").setAttribute("aria-expanded", String(!$("route-history").hidden));
+      paintHistory();
+    });
+    $("route-keep").addEventListener("change", (e) => { route.keep = e.target.value; saveRoute(); paintHistory(); });
+    $("history-download").addEventListener("click", downloadHistory);
+    $("history-clear").addEventListener("click", () => { writeHistory([]); paintHistory("History cleared."); });
+    window.addEventListener("storage", (e) => { if (e.key === HISTORY_KEY) paintHistory(); });     // changed in another tab
     $("route-mode").addEventListener("change", (e) => { route.mode = e.target.value; saveRoute(); planRoute(); });
     $("route-walk").addEventListener("change", (e) => { route.walk = e.target.value; saveRoute(); planRoute(); });
     $("route-transfer").addEventListener("input", (e) => ($("route-transfer-out").textContent = `${e.target.value} min`));
@@ -1415,6 +1542,8 @@
     document.addEventListener("visibilitychange", () => { if (!document.hidden) checkAlerts(); });
 
     // ---- start
+    if (![...$("route-keep").options].some((o) => o.value === route.keep)) route.keep = "24";
+    tidyHistory();
     checkAlerts();
     render();
     backfill();
