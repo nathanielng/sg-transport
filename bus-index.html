@@ -138,6 +138,8 @@
   .locate-note { position: absolute; left: 0.6rem; right: 4.8rem; bottom: 1.6rem; z-index: 999; width: fit-content; padding: 0.4rem 0.6rem; border-radius: 0.5rem; background: var(--bg); color: var(--text);
     font-size: 0.8rem; box-shadow: 0 2px 8px rgba(0,0,0,.35); pointer-events: none; }
   .locate-note:empty { display: none; }
+  #route-map ~ .locate, #route-map ~ .locate-note { bottom: 2.6rem; }     /* its credits take two lines on a phone */
+  #mrt-map ~ .locate, #mrt-map ~ .locate-note { bottom: 8.6rem; }     /* the foot of this map is behind the tabs until you scroll */
   .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--bg); color: var(--text); }
   .leaflet-popup-content { margin: 0.7rem; width: 240px !important; }
   .popup-head { display: flex; align-items: flex-start; gap: 0.5rem; padding-right: 0.8rem; }
@@ -933,7 +935,7 @@
       Object.values(views).forEach((v) => {
         if (!v.me) {
           v.circle = L.circle(at, { radius, weight: 1, color: "#2563eb", opacity: 0.4, fillOpacity: 0.08, interactive: false }).addTo(v.map);
-          v.me = L.marker(at, { icon: L.divIcon({ className: "pin", html: '<div class="me"></div>', iconSize: [16, 16] }), interactive: false }).addTo(v.map);
+          v.me = L.marker(at, { icon: L.divIcon({ className: "pin", html: '<div class="me"></div>', iconSize: [16, 16] }), interactive: false, zIndexOffset: 600 }).addTo(v.map);
         }
         v.circle.setLatLng(at).setRadius(radius);
         v.me.setLatLng(at);
