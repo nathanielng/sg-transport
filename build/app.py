@@ -299,7 +299,10 @@ def train_alerts():
 #   own     ours, built from LTA's bus routes and the MRT and LRT lines, with settings the page can change
 # {"journeys": [{"duration": s, "walk": m, "transfers": n, "fare": "1.99" or None,
 #   "legs": [{"mode": "walk" | "bus" | "rail", "route": "190" or "NS", "from": place, "to": place,
-#             "wait": s, "duration": s, "distance": m, "stops": n, "path": [[lat, lon], ...]}]}]}
+#             "wait": s, "duration": s, "distance": m, "stops": n, "path": [[lat, lon], ...],
+#             "via": [place, ...]}]}]}                        rides only: the stops or stations in between, in order
+# Our planner's bus legs also have "also", the other services that will do, and "alsoOther", those of them that
+# do not call at the same stops on the way.
 # A place is {"name", "lat", "lon", "code"}; code is the bus stop or station code, where there is one.
 SG = timezone(timedelta(hours=8))
 MODES = {"both": "TRANSIT", "bus": "BUS", "rail": "RAIL"}     # our names -> OneMap's
@@ -351,13 +354,15 @@ def onemap_route(a, b, mode, walk):
      code = ""
     return {"name": p.get("name") or "", "lat": p.get("lat"), "lon": p.get("lon"), "code": code}
    start, end = leg.get("startTime"), leg.get("endTime")
+   via = leg.get("intermediateStops") or []
    legs.append({
     "mode": kind, "route": line_key(route) if kind == "rail" else route,
     "from": place(leg.get("from") or {}), "to": place(leg.get("to") or {}),
     "wait": max(0, round((start - last_end) / 1000)) if start and last_end and kind != "walk" else 0,
     "duration": round(leg.get("duration") or 0), "distance": round(leg.get("distance") or 0),
-    "stops": len(leg.get("intermediateStops") or []) + 1 if kind != "walk" else 0,
+    "stops": len(via) + 1 if kind != "walk" else 0,
     "path": decode_polyline((leg.get("legGeometry") or {}).get("points") or ""),
+    **({"via": [place(p) for p in via]} if kind != "walk" else {}),
    })
    last_end = end or last_end
   journeys.append({"duration": round(it.get("duration") or 0), "walk": round(it.get("walkDistance") or 0),
@@ -712,7 +717,7 @@ def plan_own(a, b, mode, walk, transfer_minutes):
    path = [list(pos[x]) for x in stations]
    legs.append({"mode": key[0], "route": key[1], "from": label[stations[0]], "to": label[stations[-1]], "wait": wait(key),
                 "duration": duration, "distance": round(1000 * sum(km(x, y) for x, y in zip(path, path[1:]))),
-                "stops": len(stations) - 1, "path": path, "keys": [key], "board": stations[0], "alight": stations[-1]})
+                "stops": len(stations) - 1, "path": path, "via": [label[x] for x in stations[1:-1]], "nodes": stations, "keys": [key], "board": stations[0], "alight": stations[-1]})
   legs.reverse()
   # a few metres to the first bus stop is not worth a leg; a station keeps its walk, which carries the time down to the platform
   legs = [l for l in legs if not (l["mode"] == "walk" and l["distance"] < 15 and l["from"] is start_place
@@ -721,14 +726,17 @@ def plan_own(a, b, mode, walk, transfer_minutes):
    if l["mode"] == "bus":
     # other buses from this stop that also reach the stop where this ride ends: any of them will do
     own = l["keys"][0]
-    same = []
+    same, other = [], set()
     for p, i in net["routes_at"].get(l["board"], ()):
-     key = patterns[p][0]
+     key, nodes, _ = patterns[p]
      if key[1] != own[1] and key not in banned and key not in same and wait(key) is not None \
         and any(j > i for j in net["order"][p].get(l["alight"], ())):
       same.append(key)
+      if not any(nodes[i:j + 1] == l["nodes"] for j in net["order"][p][l["alight"]]):
+       other.add(key[1])
     same.sort(key=lambda key: (len(key[1]), key[1]))
     l["also"] = [key[1] for key in same]
+    l["alsoOther"] = [name for name in l["also"] if name in other]
     l["keys"] += same
     # buses arrive independently, so with several to choose from the wait is shorter
     l["wait"] = max(60, 30 / sum(1 / headway(net["services"].get(key[1:]), column) for key in l["keys"]))
@@ -781,7 +789,7 @@ def plan_own(a, b, mode, walk, transfer_minutes):
   journeys.sort(key=score)
  for j in journeys:
   for l in j["legs"]:
-   for k in ("keys", "board", "alight"):
+   for k in ("keys", "board", "alight", "nodes"):
     l.pop(k, None)
  return {"planner": "own", "journeys": journeys}
 

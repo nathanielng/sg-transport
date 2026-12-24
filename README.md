@@ -31,6 +31,7 @@ Singapore bus stops, live bus arrivals, MRT and LRT stations and service alerts,
 - **First and last bus** under a stop's arrivals lists each service's times for weekdays, Saturdays and Sundays
 - **MRT** tab: a map of every MRT and LRT line in its official colour, with stations. Tap a station for its codes and the bus stops near it; tap a line in the key to pick it out, and a **Show crowd levels** button colours its stations by how busy they are now. Zoom in far enough and a **Show exits** button lists the station exits (A, B, C and so on), each with its own bus stops nearby
 - **Route** tab: journeys between two stops, stations, postal codes, places or your location, by bus, MRT and LRT or a mix. See [Journey planning](#journey-planning). A **Route here** button in map popups starts one
+- **Follow this journey** under a route result shows where you are along it, how many stops are left and when to get off. See [Following a journey](#following-a-journey)
 - A warning button appears in the header when LTA has train or bus notices, and turns red during a train disruption
 - **History** on the Route tab keeps finished searches for 2 hours, 24 hours (the default) or 7 days, so the same search again is answered at once. See [Saved searches](#saved-searches)
 - Favorites, saved route searches and the light/dark theme stay in the browser's `localStorage`
@@ -88,6 +89,20 @@ Finished searches are kept in the browser, and reused when both ends, the planne
 - Live bus arrivals are never saved. They are fetched each time a journey is shown.
 - At most 50 searches are kept, and older ones make way when the browser runs out of space. Failed searches and ones that found nothing are not kept.
 - The history and the downloaded file include the places searched for, "My location" among them. They are not sent anywhere.
+
+#### Following a journey
+
+Open a journey on the **Route** tab, saved ones included, and tap **Follow this journey**. A panel takes the place of the search form: the part you are on, the stops left, where to get off, and what comes after. It says "Get ready" with two stops to go and "Get off at the next stop" as you reach the stop before yours, with a beep for each. On other tabs a bar shows the same headline. Following ends when you arrive, when you tap **Stop**, or after twice the journey's time plus half an hour (at least 1 hour, at most 4).
+
+- **On a bus** it goes by GPS. It works out that you have boarded, got off, gone past your stop, or are on another road or going the wrong way, and then offers **Plan again from here**. It can't tell which bus you are on when several share the road.
+- When several services will do, choose yours under **I'm on bus**. If yours takes other roads, the page has no list of its stops and goes by the distance to where you get off.
+- **On a train** there is little or no GPS underground. Tap **I'm on board** as the train leaves; from then on the stops left are an estimate from travel times, labelled as one. Choosing your station under **I'm at** corrects it. An estimate never says that you have arrived: check the station signs. Above ground, GPS takes over.
+- With no usable location for 25 s the page says so and estimates. Fixes less accurate than 100 m (200 m on trains) are ignored, and so are sudden jumps.
+- **Keep the page open and the screen on.** Browsers give a page no location while the phone is locked or another app is in front, and the page can't warn you then. It asks the browser to keep the screen on and says whether that worked (iPhones need iOS 16.4, or 18.4 from a home screen icon, and Low Power Mode can refuse). Open the page again and it picks up where you are; if it was closed, one tap on **Carry on** does.
+- iPhones don't let pages vibrate, and silent mode mutes the beep.
+- Your location is used in the page only. It is not sent, and the fixes are not stored. The journey and how far along it you are stay in `localStorage` until following ends.
+
+The progress logic is the part of `bus-index.html` between the `<follow>` marks: functions that touch neither the page nor the clock, tested on simulated trips.
 
 #### Where the time goes
 

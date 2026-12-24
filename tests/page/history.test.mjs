@@ -63,7 +63,7 @@ async function open({ storage = {}, route = () => answer(), url = "https://examp
 }
 const own = (extra = {}) => ({ routeSettings: { planner: "own", mode: "both", walk: "600", transfer: 5, ...extra } });
 const saved = (hoursAgo, extra = {}) => ({ at: Date.now() - hoursAgo * HOUR, from: place(A), to: place(B), planner: "own", mode: "both", walk: 600, transfer: 5, walkWidened: null, ...answer(), ...extra });
-const history = (...searches) => ({ [KEY]: { version: 1, searches } });
+const history = (...searches) => ({ [KEY]: { version: 2, searches } });
 
 test("a new search asks the planner and is saved, without live arrivals", async () => {
   const p = await open({ storage: own() });
@@ -273,7 +273,7 @@ test("Download gives a JSON file of the saved searches", async () => {
   assert.ok(Date.parse(searches[0].searchedAt));
 });
 
-for (const [name, value] of [["another version", { version: 0, searches: [saved(1)] }], ["damaged text", "{oops"], ["another shape", [1, 2]], ["damaged entries", { version: 1, searches: [null, { at: Date.now() }] }]]) {
+for (const [name, value] of [["another version", { version: 0, searches: [saved(1)] }], ["damaged text", "{oops"], ["another shape", [1, 2]], ["damaged entries", { version: 2, searches: [null, { at: Date.now() }] }]]) {
   test(`history from ${name} is dropped`, async () => {
     const p = await open({ storage: { ...own(), [KEY]: value } });
     assert.equal(p.window.localStorage.getItem(KEY), null);
