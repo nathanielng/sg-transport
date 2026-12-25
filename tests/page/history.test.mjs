@@ -203,9 +203,26 @@ test("a widened walk is still mentioned on a saved result", async () => {
   assert.match(p.text("route-status"), /Saved result.*Nothing runs within 600 m, so these allow up to 1\.2 km/);
 });
 
-test("searches are kept for 24 hours unless told otherwise, and older ones are deleted on load", async () => {
-  const p = await open({ storage: { ...own(), ...history(saved(23), saved(25, { mode: "bus" })) } });
-  assert.equal(p.$("route-keep").options.length, 4);
+test("searches are kept until cleared unless told otherwise", async () => {
+  const p = await open({ storage: { ...own({ keep: "24" }), ...history(saved(23), saved(24 * 90, { mode: "bus" })) } });     // "24" was the old default, stored unasked
+  assert.equal(p.$("route-keep").options.length, 5);
+  await p.click("route-history-toggle");
+  assert.equal(p.$("route-keep").value, "all");
+  assert.equal(p.history().length, 2);
+});
+
+test("a kept result more than 24 hours old does not answer a new search, but is there if the planner fails", async () => {
+  const p = await open({ storage: { ...own(), ...history(saved(25)) }, route: (q, n) => (n === 1 ? 502 : answer(3000)) });
+  await p.search();
+  assert.equal(p.calls.route.length, 1);
+  assert.match(p.text("route-status"), /API error 502\. Saved result from/);
+  await p.search();
+  assert.match(p.text("route-results"), /50 min/);
+  assert.equal(p.history().length, 1);
+});
+
+test("with 24 hours chosen, older searches are deleted on load", async () => {
+  const p = await open({ storage: { ...own({ keep: "24", keepChosen: true }), ...history(saved(23), saved(25, { mode: "bus" })) } });
   await p.click("route-history-toggle");
   assert.equal(p.$("route-keep").value, "24");
   assert.deepEqual(p.history().map((s) => s.mode), ["both"]);
@@ -273,7 +290,7 @@ test("Download gives a JSON file of the saved searches", async () => {
   assert.ok(Date.parse(searches[0].searchedAt));
 });
 
-for (const [name, value] of [["another version", { version: 0, searches: [saved(1)] }], ["damaged text", "{oops"], ["another shape", [1, 2]], ["damaged entries", { version: 2, searches: [null, { at: Date.now() }] }]]) {
+for (const [name, value] of [["another version", { version: 0, searches: [saved(1)] }], ["damaged text", "{oops"], ["another shape", [1, 2]], ["damaged entries", { version: 2, searches: [null, { at: Date.now() }, saved(1, { journeys: [{}] })] }]]) {
   test(`history from ${name} is dropped`, async () => {
     const p = await open({ storage: { ...own(), [KEY]: value } });
     assert.equal(p.window.localStorage.getItem(KEY), null);
@@ -284,12 +301,12 @@ for (const [name, value] of [["another version", { version: 0, searches: [saved(
   });
 }
 
-test("at most 50 searches are kept, newest first", async () => {
-  const p = await open({ storage: { ...own(), ...history(...Array.from({ length: 50 }, (_, i) => saved(1, { walk: i }))) } });
+test("at most 200 searches are kept, newest first", async () => {
+  const p = await open({ storage: { ...own(), ...history(...Array.from({ length: 200 }, (_, i) => saved(1, { walk: i }))) } });
   await p.search();
-  assert.equal(p.history().length, 50);
+  assert.equal(p.history().length, 200);
   assert.equal(p.history()[0].walk, 600);
-  assert.equal(p.history().at(-1).walk, 48);
+  assert.equal(p.history().at(-1).walk, 198);
 });
 
 test("when storage is full, old searches make way and favorites are untouched", async () => {
@@ -331,4 +348,199 @@ test("History opens and closes its panel", async () => {
   assert.equal(p.$("route-history-toggle").getAttribute("aria-expanded"), "true");
   await p.click("route-history-toggle");
   assert.equal(p.$("route-history").hidden, true);
+});
+
+// ---- the list of past searches
+const rows = (p) => [...p.window.document.querySelectorAll("#history-list li")];
+const rowText = (row) => row.querySelector(".past").textContent;
+const press = async (p, row, which) => { row.querySelector(which).click(); await p.settle(); };
+
+test("History lists past searches with both ends, newest first", async () => {
+  const p = await open({ storage: { ...own(), ...history(saved(1), saved(2, { from: place(B), to: place(A), planner: "onemap", mode: "bus", walk: 900, transfer: null })) } });
+  await p.click("route-history-toggle");
+  assert.equal(rows(p).length, 2);
+  assert.match(rowText(rows(p)[0]), /Orchard Stn → Opp Sch.*30 min · Our planner$/);
+  assert.match(rowText(rows(p)[1]), /Opp Sch → Orchard Stn.*OneMap · Bus only · Walk up to 900 m$/);
+  await p.search(A, { ...B, name: "<b>Shop</b>", lat: 1.35 });
+  assert.equal(rows(p).length, 3, "a new search joins the open list");
+  assert.match(rowText(rows(p)[0]), /Orchard Stn → <b>Shop<\/b>/);
+});
+
+test("tapping a past search shows its saved result and puts its settings in the form, without changing the usual ones", async () => {
+  const p = await open({ storage: { ...own({ planner: "onemap" }), ...history(saved(30, { mode: "bus", walk: 900, transfer: 9 })) } });
+  await p.click("route-history-toggle");
+  await press(p, rows(p)[0], ".past");
+  assert.equal(p.calls.route.length, 0);
+  assert.match(p.text("route-status"), /Saved result from/);
+  assert.match(p.text("route-results"), /30 min/);
+  assert.equal(p.$("route-from").value, "Orchard Stn");
+  assert.equal(p.$("route-to").value, "Opp Sch");
+  assert.deepEqual([p.$("route-mode").value, p.$("route-walk").value, p.$("route-transfer").value], ["bus", "900", "9"]);
+  assert.equal(p.window.document.querySelector('[data-planner="own"]').getAttribute("aria-checked"), "true");
+  assert.equal(p.$("route-history").hidden, true);
+  assert.equal(p.$("route-again").hidden, false);
+  assert.equal(JSON.parse(p.window.localStorage.getItem("routeSettings")).planner, "onemap");
+  await p.click("route-again");
+  assert.deepEqual({ ...p.calls.route[0] }, { from: "1.30413,103.8322", to: "1.316,103.93", planner: "own", mode: "bus", walk: "900", transfer: "9" });
+  assert.equal(p.history().length, 1);
+});
+
+test("refreshing a past search runs it again with its own settings and updates that entry", async () => {
+  const p = await open({ storage: { ...own(), ...history(saved(1), saved(2, { mode: "rail" })) }, route: () => answer(3000) });
+  await p.click("route-history-toggle");
+  await press(p, rows(p)[1], "[data-refresh]");
+  assert.equal(p.calls.route.length, 1);
+  assert.equal(p.calls.route[0].mode, "rail");
+  assert.match(p.text("route-results"), /50 min/);
+  assert.deepEqual(p.history().map((s) => [s.mode, s.journeys[0].duration]), [["rail", 3000], ["both", 1800]]);
+});
+
+test("a saved result opened while another search runs is not replaced by it", async () => {
+  let release;
+  const p = await open({ storage: { ...own(), ...history(saved(1)) }, route: () => new Promise((r) => (release = () => r(answer(3000)))) });
+  await p.search(B, A);
+  await p.click("route-history-toggle");
+  await press(p, rows(p)[0], ".past");
+  release();
+  await p.settle();
+  assert.match(p.text("route-results"), /30 min/);
+});
+
+test("a search from My location says where that was, and refreshing it starts there", async () => {
+  const me = { name: "My location", lat: 1.3512, lon: 103.8485, here: true };      // Bishan
+  const p = await open({ storage: { ...own(), ...history(saved(1, { from: me })) } });
+  await p.click("route-history-toggle");
+  assert.match(rowText(rows(p)[0]), /My location near Bishan/);
+  await press(p, rows(p)[0], "[data-refresh]");
+  assert.equal(p.calls.route[0].from, "1.3512,103.8485");
+  assert.equal(p.history().length, 1);
+});
+
+test("paths are stored small, and come back the same", async () => {
+  const path = Array.from({ length: 400 }, (_, i) => [Number((1.3 + i * 0.00013).toFixed(5)), Number((103.8 - i * 0.00007).toFixed(5))]);
+  const p = await open({ storage: own(), route: () => ({ planner: "own", journeys: [{ ...answer().journeys[0], legs: [{ ...bus, path }] }] }) });
+  await p.search();
+  assert.ok(JSON.stringify(p.history()[0]).length < JSON.stringify(path).length / 2);
+  assert.deepEqual(JSON.parse(p.window.eval("JSON.stringify(unpacked(readHistory()[0]).journeys[0].legs[0].path)")), path);
+  await p.search();
+  assert.deepEqual(JSON.parse(p.window.eval("JSON.stringify(routeJourneys[0].legs[0].path)")), path);
+});
+
+// ---- both planners in one list
+const ride = (mode, route, from, to, extra = {}) => ({ mode, route, from: place(from), to: place(to), wait: 0, duration: 1200, distance: 5000, stops: 5, path: [[from.lat, from.lon], [to.lat, to.lon]], ...extra });
+const C = { name: "Middle Stn", lat: 1.31, lon: 103.88, code: "NS1" };
+const trip = (duration, legs, extra = {}) => ({ duration, walk: 0, transfers: legs.length - 1, fare: null, legs, ...extra });
+const both = (extra = {}) => own({ planner: "both", ...extra });
+const list = (...journeys) => ({ journeys });
+const from = (answers) => (q) => answers[q.planner];
+const cards = (p) => [...p.window.document.querySelectorAll("#route-results .journey")].map((c) => ({ time: c.querySelector(".journey-head b").textContent, by: c.querySelector(".by") && c.querySelector(".by").textContent, text: c.textContent }));
+
+test("Both asks the two planners and shows a journey they both found once, the rest by who found them", async () => {
+  const p = await open({ storage: both(), route: from({
+    onemap: list(trip(1500, [ride("bus", "14", A, B)], { fare: "1.99", startsIn: 300 }), trip(2400, [ride("rail", "NS", A, B)])),
+    own: list(trip(1900, [ride("bus", "14", A, B, { also: ["16"], alsoOther: ["16"] })]), trip(2100, [ride("bus", "77", A, B)])),
+  }) });
+  await p.search();
+  assert.deepEqual(p.calls.route.map((q) => q.planner).sort(), ["onemap", "own"]);
+  assert.deepEqual(cards(p).map((c) => [c.time, c.by]), [["30 min", "OneMap and our planner"], ["About 35 min", "Our planner"], ["40 min", "OneMap"]]);
+  assert.match(cards(p)[0].text, /\$1\.99 · set off after 5 min · our estimate 32 min/);
+  assert.match(cards(p)[0].text, /or 16/);
+  assert.match(p.text("route-status"), /OneMap goes by timetables and our planner estimates/);
+  assert.equal(p.$("route-again").hidden, true);
+  assert.equal(p.window.document.querySelector("#route-options [data-own]").hidden, false);
+  assert.deepEqual(p.errors, []);
+});
+
+test("a combined result is saved, and opens from the list the same as it was", async () => {
+  const p = await open({ storage: both(), route: from({ onemap: list(trip(1500, [ride("bus", "14", A, B)])), own: list(trip(1900, [ride("bus", "14", A, B)]), trip(2100, [ride("bus", "77", A, B)])) }) });
+  await p.search();
+  const before = cards(p).map((c) => [c.time, c.by]);
+  await p.search();
+  assert.equal(p.calls.route.length, 2);
+  await p.click("route-history-toggle");
+  assert.match(rowText(rows(p)[0]), /Both planners/);
+  await press(p, rows(p)[0], ".past");
+  assert.deepEqual(cards(p).map((c) => [c.time, c.by]), before);
+  assert.equal(p.calls.route.length, 2);
+  await p.click("route-again");
+  assert.equal(p.calls.route.length, 4);
+  assert.equal(p.history().length, 1);
+});
+
+test("a bus that would do as well is the same journey; other stops, buses or changes are not", async () => {
+  const far = { ...B, lat: B.lat + 0.01, code: "99999" };
+  const p = await open({ storage: both(), route: from({
+    onemap: list(trip(1500, [ride("bus", "16", A, B)])),
+    own: list(trip(1600, [ride("bus", "14", A, B, { also: ["16"] })]), trip(1700, [ride("bus", "16", A, far)]), trip(1800, [ride("bus", "16", A, C), ride("rail", "NS", C, B)])),
+  }) });
+  await p.search();
+  assert.deepEqual(cards(p).map((c) => c.by), ["OneMap and our planner", "Our planner", "Our planner"]);
+});
+
+test("the change cost counts for both planners' journeys", async () => {
+  const answers = from({ onemap: list(trip(1500, [ride("bus", "16", A, C), ride("rail", "NS", C, B)])), own: list(trip(1700, [ride("bus", "14", A, B)])) });
+  const p = await open({ storage: both({ transfer: 0 }), route: answers });
+  await p.search();
+  assert.deepEqual(cards(p).map((c) => c.by), ["OneMap", "Our planner"]);
+  await p.set("route-transfer", "10");
+  assert.deepEqual(cards(p).map((c) => c.by), ["Our planner", "OneMap"]);
+});
+
+test("the quicker planner's answer shows while the other works, and the journey you opened stays open", async () => {
+  let release;
+  const p = await open({ storage: both(), route: (q) => (q.planner === "own" ? list(trip(1900, [ride("bus", "14", A, B)]), trip(2100, [ride("bus", "77", A, B)]))
+    : new Promise((r) => (release = () => r(list(trip(1500, [ride("rail", "NS", A, B)])))))) });
+  await p.search();
+  assert.match(p.text("route-status"), /Still waiting for OneMap/);
+  assert.equal(cards(p).length, 2);
+  assert.equal(p.history().length, 0);
+  p.window.document.querySelector('[data-journey="1"]').click();
+  release();
+  await p.settle();
+  assert.doesNotMatch(p.text("route-status"), /Still waiting/);
+  assert.equal(cards(p).length, 3);
+  assert.match(p.window.document.querySelector(".journey.open").textContent, /77/);
+  assert.equal(p.history().length, 1);
+});
+
+for (const [failed, name, other] of [["onemap", "OneMap did not answer \\(API error 502\\)", "own"], ["own", "Our planner did not answer \\(API error 502\\)", "onemap"]]) {
+  test(`when ${failed} fails, the other's journeys show, and the same search asks again`, async () => {
+    let down = true;
+    const p = await open({ storage: both(), route: (q) => (q.planner === failed && down ? 502 : list(trip(1500, [ride("bus", q.planner === "own" ? "14" : "77", A, B)]))) });
+    await p.search();
+    assert.match(p.text("route-status"), new RegExp(name));
+    assert.deepEqual(cards(p).map((c) => c.by), [other === "own" ? "Our planner" : "OneMap"]);
+    assert.equal(p.$("route-again").hidden, false);
+    down = false;
+    await p.search();
+    assert.equal(cards(p).length, 2);
+    down = true;
+    await p.click("route-again");
+    assert.equal(cards(p).length, 1);
+    assert.equal(p.history()[0].journeys.length, 2, "half an answer does not replace a whole one");
+  });
+}
+
+test("Both without a OneMap login shows our planner's journeys, says so, and stays on Both", async () => {
+  const p = await open({ storage: both(), route: (q) => (q.planner === "onemap" ? 503 : answer()) });
+  await p.search();
+  assert.match(p.text("route-status"), /not set up on this server, so these are from our planner only/);
+  assert.equal(p.$("route-again").hidden, true);
+  await p.search();
+  assert.equal(p.calls.route.length, 2, "nothing to ask again");
+  assert.equal(p.window.document.querySelector('[data-planner="both"]').getAttribute("aria-checked"), "true");
+});
+
+test("Both with neither planner answering shows the error, or the saved result", async () => {
+  let down = true;
+  const p = await open({ storage: both(), route: () => (down ? 502 : answer()) });
+  await p.search();
+  assert.match(p.text("route-status"), /Could not plan the journey: API error 502\. OneMap: API error 502/);
+  assert.equal(p.history().length, 0);
+  down = false;
+  await p.search();
+  down = true;
+  await p.click("route-again");
+  assert.match(p.text("route-status"), /Could not plan.*Saved result from/);
+  assert.equal(cards(p).length, 1);
 });
