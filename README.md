@@ -33,7 +33,7 @@ Singapore bus stops, live bus arrivals, MRT and LRT stations and service alerts,
 - **Route** tab: journeys between two stops, stations, postal codes, places or your location, by bus, MRT and LRT or a mix. See [Journey planning](#journey-planning). A **Route here** button in map popups starts one
 - **Follow this journey** under a route result shows where you are along it, how many stops are left and when to get off. See [Following a journey](#following-a-journey)
 - A warning button appears in the header when LTA has train or bus notices, and turns red during a train disruption
-- **History** on the Route tab keeps finished searches for 2 hours, 24 hours (the default) or 7 days, so the same search again is answered at once. See [Saved searches](#saved-searches)
+- **History** on the Route tab lists your past searches. Tap one to see its result again, or refresh it. See [Saved searches](#saved-searches)
 - Favorites, saved route searches and the light/dark theme stay in the browser's `localStorage`
 - Has an iPhone home screen icon
 
@@ -86,7 +86,7 @@ Each Lambda also keeps the lists in `/tmp` until they are a day old. `local_serv
 
 ### Journey planning
 
-The **Route** tab has a toggle between two planners. Both give the same kind of answer: up to three journeys, each made of walks, bus rides and train rides, drawn on a map. Bus legs show live arrivals at the stop where you board.
+The **Route** tab has two planners, and a switch for **OneMap**, **Our planner** or **Both**. Each planner gives the same kind of answer: up to three journeys, each made of walks, bus rides and train rides, drawn on a map. Bus legs show live arrivals at the stop where you board.
 
 | | **OneMap** | **Our planner** |
 |---|---|---|
@@ -98,13 +98,24 @@ The **Route** tab has a toggle between two planners. Both give the same kind of 
 
 If OneMap is not set up, the page switches to our planner and says so.
 
+**Both** asks the two at once and puts their journeys in one list, each marked with who found it:
+
+- The first planner to answer is shown straight away, and the other's journeys join the list. If one fails, the page says so and shows the other's.
+- A journey both found is shown once: the same lines and buses in the same order, boarding and getting off within 400 m of each other. It has OneMap's times, fare and path, with our estimate beside them.
+- OneMap's times start when you set off, and ours include the usual wait. So here OneMap's also count the minutes until you set off (`startsIn` in the API's answer), and the page says how many.
+- The list is quickest first, with the change cost from **Options** added for each change. As one planner reads timetables and the other estimates, the order between them is approximate.
+
 #### Saved searches
 
-Finished searches are kept in the browser, and reused when both ends, the planner and its options are the same. "My location" counts as the same within 25 m. **History** sets how long they are kept (or turns saving off), clears them, and downloads them as a JSON file.
+Finished searches are kept in the browser, and reused when both ends, the planner and its options are the same. "My location" counts as the same within 25 m. **History** lists them, newest first, with where from, where to and when. It also sets how long they are kept (or turns saving off), clears them, and downloads them as a JSON file.
 
-- A reused result says when it was worked out. Its waits, and which services run, are for that time, so **Search again** asks the planner afresh.
+- Tap a past search to see its result as it was, or its ↻ to run it again now. Both put its own planner and options back in the form; your usual ones return when the page is reloaded, unless you change one.
+- "My location" in a past search is where you were then, shown as "My location near Bishan". Refreshing starts from there, not from where you are now.
+- Searches are kept until you clear them, unless you choose 2 hours, 24 hours or 7 days. Kept without a limit, a result answers the same search made again for 24 hours; after that the planner is asked afresh. The list opens saved results of any age.
+- A saved result says when it was worked out. Its waits, and which services run, are for that time, so **Refresh** asks the planner afresh and updates the entry.
+- With **Both**, an answer from only one planner, because the other failed, does not replace a full one, and the same search asks again.
 - Live bus arrivals are never saved. They are fetched each time a journey is shown.
-- At most 50 searches are kept, and older ones make way when the browser runs out of space. Failed searches and ones that found nothing are not kept.
+- At most 200 searches are kept (`HISTORY_MAX`), and the oldest make way when they pass about 1.5 MB or the browser runs out of space. Failed searches and ones that found nothing are not kept.
 - The history and the downloaded file include the places searched for, "My location" among them. They are not sent anywhere.
 
 #### Following a journey
@@ -169,8 +180,8 @@ The MRT and LRT data comes from the page: `build/build.py` writes it into the La
 
 ```bash
 uv pip install -r requirements-dev.txt     # or: pip install -r requirements-dev.txt
-python3 -m pytest                          # about 155 tests, offline, in about 10 s
-npm install --no-save jsdom                # optional, with Node.js: also tests the page's saved searches
+python3 -m pytest                          # about 160 tests, offline, in about 20 s
+npm install --no-save jsdom                # optional, with Node.js: also tests the page
 python3 -m pytest -m live                  # LTA DataMall for real, journey planner included: needs LTA_API_KEY in .env
 ```
 

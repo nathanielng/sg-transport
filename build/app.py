@@ -378,7 +378,8 @@ def train_alerts():
 #             "wait": s, "duration": s, "distance": m, "stops": n, "path": [[lat, lon], ...],
 #             "via": [place, ...]}]}]}                        rides only: the stops or stations in between, in order
 # Our planner's bus legs also have "also", the other services that will do, and "alsoOther", those of them that
-# do not call at the same stops on the way.
+# do not call at the same stops on the way. OneMap's journeys also have "startsIn", the seconds from now until you set
+# off: its durations start then, while ours start now and include the usual wait.
 # A place is {"name", "lat", "lon", "code"}; code is the bus stop or station code, where there is one.
 SG = timezone(timedelta(hours=8))
 MODES = {"both": "TRANSIT", "bus": "BUS", "rail": "RAIL"}     # our names -> OneMap's
@@ -441,9 +442,11 @@ def onemap_route(a, b, mode, walk):
     **({"via": [place(p) for p in via]} if kind != "walk" else {}),
    })
    last_end = end or last_end
+  begins = it.get("startTime") or ((it.get("legs") or [{}])[0]).get("startTime")
   journeys.append({"duration": round(it.get("duration") or 0), "walk": round(it.get("walkDistance") or 0),
                    "transfers": it.get("transfers") or max(0, sum(l["mode"] != "walk" for l in legs) - 1),
-                   "fare": it.get("fare") or None, "legs": legs})
+                   "fare": it.get("fare") or None, "legs": legs,
+                   "startsIn": max(0, round(begins / 1000 - now.timestamp())) if begins else 0})
  return {"planner": "onemap", "journeys": journeys}
 
 

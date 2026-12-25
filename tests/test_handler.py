@@ -231,6 +231,20 @@ def test_route_clamps_walk_and_transfer(app):
     assert got == {"walk": 1500, "transfer": 0.0}
 
 
+def test_onemap_journeys_say_how_long_until_you_set_off(app):
+    app.ONEMAP_PARAM = "test"
+    now = app.time.time() * 1000
+    leg = {"mode": "BUS", "route": "14", "from": {}, "to": {}}
+    app.onemap_get = lambda path, q, timeout=6: {"plan": {"itineraries": [
+        {"duration": 600, "startTime": now + 300000, "legs": [leg]},
+        {"duration": 600, "legs": [dict(leg, startTime=now + 600000)]},
+        {"duration": 600, "startTime": now - 5000, "legs": []},
+    ]}}
+    body = call(app, "/route", **{"from": "1.3,103.8", "to": "1.35,103.9", "planner": "onemap"})[1]
+    starts = [j["startsIn"] for j in body["journeys"]]
+    assert abs(starts[0] - 300) <= 2 and abs(starts[1] - 600) <= 2 and starts[2] == 0
+
+
 def test_onemap_route_is_converted_to_our_shape(app):
     app.ONEMAP_PARAM = "test"
     app.onemap_get = lambda path, q, timeout=6: {"plan": {"itineraries": [{
@@ -251,6 +265,7 @@ def test_onemap_route_is_converted_to_our_shape(app):
     assert status == 200 and body["planner"] == "onemap"
     j = body["journeys"][0]
     assert (j["duration"], j["walk"], j["transfers"], j["fare"]) == (1500, 420, 1, "1.99")
+    assert j["startsIn"] == 0           # no start time given
     walk, bus, odd, rail = j["legs"]
     assert odd["from"]["code"] == "" and odd["to"]["code"] == "83139"   # a bus leg keeps only real bus stop codes
     assert walk["mode"] == "walk" and walk["wait"] == 0 and walk["path"] == [[38.5, -120.2]]
