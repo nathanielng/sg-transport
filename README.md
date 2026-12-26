@@ -20,13 +20,14 @@ Singapore bus stops, live bus arrivals, MRT and LRT stations and service alerts,
 *Screenshots use public stops around Orchard Road.*
 
 - A search box at the top finds stops by road name, description or code, matching both short and full forms ("Bt Timah" or "Bukit Timah"). The short forms are listed in `ABBR` in `build/app.py`
+- A bus number in the same box ("8", "117m", "bus 123") lists that service first, then its variants and other numbers that start with it. Pick one for its route, with its buses on it. See [One bus service](#one-bus-service)
 - The same box takes a postal code, address or place name, and lists the stops within 500 m of it (needs a [OneMap](https://www.onemap.gov.sg/apidocs/) login, see below)
 - **Favorites** tab: stops within 250 m of each other are grouped, nearest group first. Tap a name to rename it; removal can be undone
 - **Nearby** tab: stops within 500 m of you, with your favorites in their own section
 - **Map** tab: pins for nearby stops, plus amber star pins for all your favorites. Tap a pin for arrivals and to add or remove a favorite. After moving the map, **Search this area** shows up to 10 stops nearest its centre (within 1 km)
-- Every map (**Map**, **MRT** and **Route**) has two location buttons. **Refresh** finds you again and centres the map on you; on **Map** it also fetches the stops around you if you have moved 100 m or more. **Follow** keeps the map on you as you move, and stops by itself after 5 minutes (`FOLLOW_MINUTES` in `bus-index.html`), when you tap it again, or when you leave that map. Drag the map and it stays where you put it, while your dot keeps moving; Refresh brings it back. Following pauses while the page is hidden or the phone is locked. The page needs https for any of this
+- Every map (**Map**, **MRT**, **Route** and a bus service's) has two location buttons. **Refresh** finds you again and centres the map on you; on **Map** it also fetches the stops around you if you have moved 100 m or more. **Follow** keeps the map on you as you move, and stops by itself after 5 minutes (`FOLLOW_MINUTES` in `bus-index.html`), when you tap it again, or when you leave that map. Drag the map and it stays where you put it, while your dot keeps moving; Refresh brings it back. Following pauses while the page is hidden or the phone is locked. The page needs https for any of this
 - Searching a station name lists matching MRT and LRT stations; pick one for the bus stops within 500 m. Zoom in on the map to see stations
-- Arrivals show the next three buses for each service and where the first is heading. Each tile says whether that bus has seats, standing room or limited standing, and marks wheelchair-accessible and double-deck buses. Italic times come from the timetable, not live tracking
+- Arrivals show the next three buses for each service and where the first is heading. Each tile says whether that bus has seats, standing room or limited standing, and marks wheelchair-accessible buses. An icon tells a single-decker (one row of windows), a double-decker (two rows) and a bendy bus (two halves) apart; there is none when LTA doesn't say which it is. Italic times come from the timetable, not live tracking
 - In a **Map** popup, tap a bus to see where it is right now
 - **First and last bus** under a stop's arrivals lists each service's times for weekdays, Saturdays and Sundays
 - **MRT** tab: a map of every MRT and LRT line in its official colour, with stations. Tap a station for its codes and the bus stops near it; tap a line in the key to pick it out, and a **Show crowd levels** button colours its stations by how busy they are now. Zoom in far enough and a **Show exits** button lists the station exits (A, B, C and so on), each with its own bus stops nearby
@@ -63,7 +64,9 @@ CloudFront adds the API key on the server side, so the browser never sees it and
 | `GET /stop?code=` | One stop by code |
 | `GET /arrival?busStopCode=` | Live arrivals |
 | `GET /places?q=` | Up to 3 places matching a postal code or address (OneMap) |
-| `GET /search?q=` | Up to 30 stops matching road name, description or code |
+| `GET /search?q=` | Up to 30 stops matching road name, description or code, and up to 8 bus services if `q` looks like a bus number |
+| `GET /service?no=` | A bus service's stops, in order, for each direction |
+| `GET /buses?no=&direction=` | Where a service's buses are now, in one direction (`1` or `2`) |
 | `GET /route?from=lat,lon&to=lat,lon` | Up to 3 journeys. Also takes `planner` (`onemap` or `own`, default `own`), `mode` (`both`, `bus` or `rail`), `walk` (metres, 100 to 1500, default 600) and, for `own`, `transfer` (minutes each change costs, 0 to 30, default 5) |
 
 #### Bus data on AWS
@@ -84,6 +87,16 @@ aws lambda invoke --invocation-type Event --function-name $(aws cloudformation d
 ```
 
 Each Lambda also keeps the lists in `/tmp` until they are a day old. `local_server.py` does the same in your temp folder, without S3, and starts fetching them as soon as it starts.
+
+### One bus service
+
+Search for a bus number and pick the service. It opens with its stops in order and a map of them, one direction at a time.
+
+- **Buses** are blue markers on the map, and blue circles on the list between the stop each has left and the one it is heading for. Tap one for its next stop, how full it is and what kind of bus it is. Tap a stop for its arrivals.
+- **Positions come from LTA** and are never worked out from the timetable. The page says when they were read. It asks again every 30 seconds for 5 minutes (`BUS_REFRESH` and `BUS_MINUTES` in `bus-index.html`), while the service is open and the page in sight; after that, tap refresh. Ones older than 75 seconds turn grey.
+- **When there are none** it says so, and whether LTA lists any buses at all. Buses that LTA only knows from the timetable are not shown.
+- **How they are found:** LTA has no list of a service's buses. It gives the next three buses for one stop at a time, with a position for each that is tracked. So the API asks up to 8 stops spread along the route, places each bus on it, and counts a bus that several stops know of once. More than three buses close together between two of those stops can hide one, and a bus near the last stop may not show. An answer is used again for 15 seconds.
+- **The line on the map** joins the stops. LTA doesn't give the road between them, so a bus can be beside it.
 
 ### Journey planning
 
@@ -181,7 +194,7 @@ The MRT and LRT data comes from the page: `build/build.py` writes it into the La
 
 ```bash
 uv pip install -r requirements-dev.txt     # or: pip install -r requirements-dev.txt
-python3 -m pytest                          # about 160 tests, offline, in about 20 s
+python3 -m pytest                          # about 200 tests, offline, in about 45 s
 npm install --no-save jsdom                # optional, with Node.js: also tests the page
 python3 -m pytest -m live                  # LTA DataMall for real, journey planner included: needs LTA_API_KEY in .env
 ```

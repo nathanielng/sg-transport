@@ -183,6 +183,201 @@ def arrival(code):
  return data
 
 
+# ---------------------------------------------------------------- bus services by number
+# "8", "123", "117M", "bus 8", "117 m". Services have at most a few letters around up to three digits (CT8, NR7, 400e).
+SERVICE_QUERY = re.compile(r"(?:(?:bus|svc|service)\s*)?([a-z]{0,3}\d{1,3}\s?[a-z]{0,2})", re.I)
+SERVICES_SHOWN = 8
+
+
+def service_key(no):
+ return re.sub(r"\s", "", no).upper()
+
+
+def service_order(no):
+ """8 before 8A before 80 before 117"""
+ letters, digits, rest = re.fullmatch(r"(\D*)(\d*)(.*)", no, re.S).groups()
+ return letters.upper(), int(digits or 0), rest.upper()
+
+
+def find_services(q):
+ """Bus services whose number is q, then its variants (8A for 8), then other numbers that start with it."""
+ asked = SERVICE_QUERY.fullmatch(q.strip())
+ if not asked:
+  return []
+ key = service_key(asked[1])
+ found = {}
+ for s in bus_services():
+  no = service_key(s["ServiceNo"])
+  if no.startswith(key):
+   rank = 0 if no == key else 2 if no[len(key)].isdigit() else 1
+   found.setdefault((rank, service_order(s["ServiceNo"])), []).append(s)
+ names = stop_names() if found else {}
+ out = []
+ for (rank, _), rows in sorted(found.items())[:SERVICES_SHOWN]:
+  s = min(rows, key=lambda r: int(r["Direction"]))
+  name = lambda k: names.get(s.get(k), "")
+  out.append({"ServiceNo": s["ServiceNo"], "From": name("OriginCode"), "To": name("DestinationCode"),
+              "Loop": (s.get("LoopDesc") or "").strip(), "BothWays": len(rows) > 1, "exact": rank == 0})
+ return out
+
+
+service_index = {"at": 0, "routes": {}, "stops": {}, "spelt": {}}
+
+
+def service_routes():
+ """{service number in capitals: {direction: [stop code, ...] in order}}, and {stop code: LTA's row for the stop}"""
+ if time.time() - service_index["at"] > TTL:
+  known = {s["BusStopCode"]: s for s in stops()}
+  rows, found, spelt = {}, {}, {}
+  for r in bus_route_rows():
+   spelt[service_key(r["ServiceNo"])] = r["ServiceNo"]      # as LTA writes it: 400e, not 400E
+   rows.setdefault((service_key(r["ServiceNo"]), int(r["Direction"])), []).append(r)
+  for (no, direction), along in rows.items():
+   along.sort(key=lambda r: int(r["StopSequence"]))
+   found.setdefault(no, {})[direction] = [r["BusStopCode"] for r in along if r["BusStopCode"] in known]
+  service_index.update(at=data_time(CACHE, ROUTES_CACHE), routes=found, stops=known, spelt=spelt)
+ return service_index["routes"], service_index["stops"]
+
+
+def service_route(no):
+ """A service's stops in each direction, or None if there is no such service"""
+ found, known = service_routes()
+ ways = found.get(service_key(no))
+ if not ways:
+  return None
+ info = {}
+ try:
+  info = {int(s["Direction"]): s for s in bus_services() if service_key(s["ServiceNo"]) == service_key(no)}
+ except UPSTREAM as e:                     # the stops are what matters
+  print("no bus services", repr(e))
+ first = info[min(info)] if info else {}
+ return {"ServiceNo": service_index["spelt"][service_key(no)], "Operator": first.get("Operator") or "",
+         "Category": first.get("Category") or "", "Loop": (first.get("LoopDesc") or "").strip(),
+         "directions": [{"direction": d, "stops": [view(known[c]) for c in ways[d]]} for d in sorted(ways) if ways[d]]}
+
+
+# Where a service's buses are. LTA has no list of them: it gives, for one stop at a time, the next three buses and the
+# position of each. So several stops along the route are asked at once, and a bus that more than one of them knows of is
+# counted once.
+STOPS_ASKED = 8              # calls to LTA for one look at a direction, at most
+ASK_EVERY = 4                # km of route between the stops asked: 13 minutes at BUS_KMH, so three buses usually cover it
+SAME_BUS = 0.4               # km along the route within which two stops are taken to speak of one bus
+BUSES_KEPT = 15              # s an answer is used again
+buses_cache = {}
+
+
+def ask_at(codes, elsewhere):
+ """Which stops of a direction to ask: [place in codes]. The last stop is left out, as buses end there and LTA lists
+ only departures. Stops the service calls at once are better, as their buses can only be going one way."""
+ _, known = service_routes()
+ at = [(float(known[c]["Latitude"]), float(known[c]["Longitude"])) for c in codes]
+ along = [0]
+ for a, b in zip(at, at[1:]):
+  along.append(along[-1] + km(a, b))
+ last = max(1, len(codes) - 2)
+ n = max(1, min(STOPS_ASKED, round(along[last] / ASK_EVERY)))
+ shared = lambda i: codes[i] in elsewhere or codes.count(codes[i]) > 1
+ chosen = set()
+ for k in range(1, n + 1):
+  want = along[last] * k / n
+  chosen.add(min(range(1, last + 1), key=lambda i: abs(along[i] - want) + (1 if shared(i) else 0)))
+ return sorted(chosen), at, along
+
+
+def on_route(spot, at, along, before, expected):
+ """(km along the route, place of the next stop) of a bus on its way to stop `before`, or None if it is not on the way.
+ Where the route passes one road twice, it is taken to be on the pass nearer to where its arrival time puts it."""
+ best = None
+ for i in range(before):
+  a, b = at[i], at[i + 1]
+  dy, dx = (b[0] - a[0]) * 110.57, (b[1] - a[1]) * 111.27
+  py, px = (spot[0] - a[0]) * 110.57, (spot[1] - a[1]) * 111.27
+  long = dx * dx + dy * dy
+  t = max(0, min(1, (px * dx + py * dy) / long)) if long else 0
+  off = sqrt((px - t * dx) ** 2 + (py - t * dy) ** 2)
+  # roads bend between stops, most of all on an expressway
+  if off > 0.3 + 0.25 * sqrt(long):
+   continue
+  here = along[i] + t * sqrt(long)
+  rank = off + abs(here - expected) * 0.1
+  if best is None or rank < best[0]:
+   best = (rank, here, i + 1)
+ return best and best[1:]
+
+
+def look_for_buses(no, codes, elsewhere):
+ chosen, at, along = ask_at(codes, elsewhere)
+
+ def ask(i):
+  try:
+   found = lta("v3/BusArrival", BusStopCode=codes[i], ServiceNo=no).get("Services") or []
+   return [s for s in found if service_key(s.get("ServiceNo") or "") == service_key(no)]
+  except UPSTREAM as e:
+   return e
+
+ with ThreadPoolExecutor(STOPS_ASKED) as pool:
+  answers = list(pool.map(ask, chosen))
+ failed = [a for a in answers if isinstance(a, Exception)]
+ if len(failed) == len(answers):
+  raise failed[0]
+ now = datetime.now(SG)
+ out, due, unplaced = [], False, False
+ for i, services in zip(chosen, answers):
+  if isinstance(services, Exception):
+   continue
+  for bus in [s.get(k) or {} for s in services for k in ("NextBus", "NextBus2", "NextBus3")]:
+   # at a stop both directions share, the destination tells them apart
+   if not bus.get("EstimatedArrival") or (codes[i] in elsewhere and bus.get("DestinationCode") != codes[-1]):
+    continue
+   due = True
+   here = i
+   visits = [j for j, c in enumerate(codes) if c == codes[i]]
+   if len(visits) > 1:                     # a loop that calls here twice: VisitNumber says which time
+    here = visits[min(int(bus.get("VisitNumber") or 1), len(visits)) - 1]
+   try:
+    seconds = max(0, (datetime.fromisoformat(bus["EstimatedArrival"]) - now).total_seconds())
+    spot = (float(bus.get("Latitude") or 0), float(bus.get("Longitude") or 0))
+   except (TypeError, ValueError):
+    continue
+   expected = along[here] - seconds / 3600 * BUS_KMH
+   # Monitored 0: from the timetable, not from tracking the bus
+   placed = on_route(spot, at, along, here, expected) if spot[0] and spot[1] and bus.get("Monitored") != 0 else None
+   # far too long a wait for the distance: it is still on its trip the other way, on the same roads
+   if placed and seconds > 600 and (along[here] - placed[0]) / (seconds / 3600) < 5:
+    continue
+   if not placed:
+    unplaced = unplaced or expected > 0.5       # it should have set off by now
+    continue
+   same = [b for b in out if (i, here) not in b["seen"] and abs(b["along"] - placed[0]) < SAME_BUS]
+   if same:                                # the stop asked before is nearer to it, so that answer is kept
+    min(same, key=lambda b: abs(b["along"] - placed[0]))["seen"].add((i, here))
+    continue
+   out.append({"Latitude": spot[0], "Longitude": spot[1], "next": placed[1], "Load": bus.get("Load") or "",
+               "Type": bus.get("Type") or "", "Feature": bus.get("Feature") or "", "along": placed[0], "seen": {(i, here)}})
+ out.sort(key=lambda b: b["along"])
+ for b in out:
+  del b["along"], b["seen"]
+ return {"buses": out, "due": due, "unplaced": unplaced, "partial": bool(failed)}
+
+
+def live_buses(no, direction):
+ """{"buses": [{"Latitude", "Longitude", "next": place of the next stop in the direction's list, "Load", "Type",
+ "Feature"}], "due": LTA lists buses, "unplaced": some have no usable position, "partial": some stops did not answer,
+ "age": seconds since LTA was asked}, or None if there is no such service and direction"""
+ found, _ = service_routes()
+ ways = found.get(service_key(no)) or {}
+ codes = ways.get(direction)
+ if not codes or len(codes) < 2:
+  return None
+ key = (service_key(no), direction)
+ hit = buses_cache.get(key)
+ if not hit or time.time() - hit["at"] > BUSES_KEPT:
+  elsewhere = {c for d, other in ways.items() if d != direction for c in other}
+  asked = time.time()
+  hit = buses_cache[key] = {"at": asked, "body": look_for_buses(service_index["spelt"][key[0]], codes, elsewhere)}
+ return dict(hit["body"], age=round(time.time() - hit["at"]))
+
+
 def dist(a, b, c, d):
  a, b, c, d = map(radians, (a, b, c, d))
  h = sin((c - a) / 2) ** 2 + cos(a) * cos(c) * sin((d - b) / 2) ** 2
@@ -904,9 +1099,24 @@ def lambda_handler(event, context):
    return resp(200, arrival(p["busStopCode"]))
   if path.endswith("/search"):
    q = (p.get("q") or "").strip()[:40]
-   if len(q) < 2:
-    return resp(400, {"error": "q must be at least 2 characters"})
-   return resp(200, {"stops": search(q)})
+   if len(q) < 2 and not q.isdecimal():       # one digit can be a bus service, but is no use for finding stops
+    return resp(400, {"error": "q must be at least 2 characters, or a bus service number"})
+   try:
+    services = find_services(q)
+   except UPSTREAM as e:                    # stops are still worth showing
+    print("no bus services", repr(e))
+    services = []
+   return resp(200, {"services": services, "stops": search(q) if len(q) > 1 else []})
+  if path.endswith("/service"):
+   if not p.get("no"):
+    return resp(400, {"error": "no query parameter is required: a bus service number"})
+   found = service_route(p["no"][:10])
+   return resp(200, found) if found else resp(404, {"error": "bus service not found"})
+  if path.endswith("/buses"):
+   if not p.get("no") or p.get("direction", "1") not in ("1", "2"):
+    return resp(400, {"error": "no (a bus service number) is required, and direction must be 1 or 2"})
+   found = live_buses(p["no"][:10], int(p.get("direction", "1")))
+   return resp(200, found) if found else resp(404, {"error": "bus service or direction not found"})
   if path.endswith("/places"):
    q = (p.get("q") or "").strip()[:80]
    if len(q) < 3:
