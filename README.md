@@ -36,6 +36,7 @@ Singapore bus stops, live bus arrivals, MRT and LRT stations and service alerts,
 - **History** on the Route tab lists your past searches. Tap one to see its result again, or refresh it. See [Saved searches](#saved-searches)
 - Favorites, saved route searches and the light/dark theme stay in the browser's `localStorage`
 - Has an iPhone home screen icon
+- Fits the screen it is on. Phones held upright get one column with the tabs along the bottom. Laptops, tablets and phones held sideways get the tabs down the left edge, stops as cards, and on the **Route** and **MRT** tabs the controls beside a full-height map. The width where it changes (760 px) is `SIDE` in `bus-index.html`, which must match the `@media` line in its styles
 
 ### Three ways to run it
 
