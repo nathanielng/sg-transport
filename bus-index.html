@@ -67,7 +67,7 @@
   .eta .later, .eta .dest { font-size: 0.7rem; line-height: 1.4; color: var(--text-muted); }
   .eta .dest { flex-basis: 100%; overflow: hidden; text-overflow: ellipsis; }
   .feat { display: inline-flex; gap: 0.2rem; color: var(--text-muted); line-height: 0; }
-  .feat svg { width: 14px; height: 14px; }
+  .feat svg { width: 16px; height: 16px; }
   .eta .sched { font-style: italic; opacity: 0.8; }
   .etas-note { margin-top: 0.3rem; font-size: 0.7rem; color: var(--text-muted); }
   .hint-bus { display: none; }
@@ -76,6 +76,7 @@
   .popup-arrivals .eta > .feat { order: 4; margin-left: 0; }
   .popup-arrivals .eta > .dest { display: none; }
   .bus-pin span { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; padding: 0.15rem 0.55rem; border-radius: 1rem; background: #2563eb; color: #fff; font-size: 0.75rem; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+  .bus-pin svg { vertical-align: -0.2rem; }
   .mrt-tools { display: flex; flex-wrap: wrap; gap: 0.4rem; }
   .sub.crowd:empty { display: none; }
   .load.sea { color: var(--svc-load); } .load.sda { color: var(--soon); } .load.lsd { color: var(--danger); font-weight: 600; }
@@ -122,7 +123,7 @@
   .lines button[aria-pressed="true"] { border-color: var(--text); }
   .codes { display: flex; flex-wrap: wrap; gap: 0.25rem; margin: 0.3rem 0 0.1rem; }
   .codes b { padding: 0 0.35rem; border-radius: 0.3rem; color: #fff; font-size: 0.75rem; }
-  .map-wrap { position: relative; }
+  .map-wrap { position: relative; isolation: isolate; }      /* its buttons scroll under the header, not over it */
   #search-area { position: absolute; top: 0.6rem; left: 50%; transform: translateX(-50%); z-index: 999; white-space: nowrap;
     padding: 0.5rem 0.9rem; border-radius: 2rem; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
   .map-wrap:has(.leaflet-popup) #search-area { display: none; }   /* it would cover the popup */
@@ -142,7 +143,7 @@
   .locate-note { position: absolute; left: 0.6rem; right: 4.8rem; bottom: 1.6rem; z-index: 999; width: fit-content; padding: 0.4rem 0.6rem; border-radius: 0.5rem; background: var(--bg); color: var(--text);
     font-size: 0.8rem; box-shadow: 0 2px 8px rgba(0,0,0,.35); pointer-events: none; }
   .locate-note:empty { display: none; }
-  #route-map ~ .locate, #route-map ~ .locate-note { bottom: 2.6rem; }     /* its credits take two lines when it is narrow */
+  #route-map ~ .locate, #route-map ~ .locate-note, #bus-map ~ .locate, #bus-map ~ .locate-note { bottom: 2.6rem; }     /* its credits take two lines when it is narrow */
   .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--bg); color: var(--text); }
   .leaflet-popup-content { margin: 0.7rem; width: 240px !important; }
   .popup-head { display: flex; align-items: flex-start; gap: 0.5rem; padding-right: 0.8rem; }
@@ -250,6 +251,32 @@
   .next-bus:empty { display: none; }
   #route-map { height: 45vh; border-radius: 0.5rem; }
   #route-map-wrap { margin-top: 0.6rem; scroll-margin-top: calc(7.5rem + env(safe-area-inset-top)); }
+  /* one bus service: its stops as a line, with its buses on it */
+  .place .chip { margin-right: 0.35rem; }
+  #bus-head { margin-top: 0.6rem; }
+  #bus-head .chip { margin-right: 0.4rem; font-size: 1.25rem; }
+  #bus-ways { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0.4rem; margin-top: 0.6rem; }
+  #bus-ways:empty { display: none; }
+  #bus-ways button { min-height: 2.6rem; padding: 0.35rem 0.6rem; background: var(--toggle-bg); color: var(--toggle-text); font-size: 0.85rem; overflow-wrap: anywhere; }
+  #bus-ways button[aria-checked="true"] { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+  .bus-live { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; margin: 0.6rem 0; }
+  #bus-count { font-weight: 600; font-size: 0.95rem; }
+  #bus-read.old { color: var(--soon); }
+  #bus-refresh[aria-busy="true"] svg { animation: locating 1s linear infinite; }
+  #bus-map { height: 40vh; border-radius: 0.5rem; }
+  #bus-stops { list-style: none; margin: 0.6rem 0 0; padding: 0; }
+  #bus-stops li { position: relative; padding: 0 0 0 2rem; border: none; }
+  #bus-stops li::before { content: ""; position: absolute; left: 0.75rem; top: 0; bottom: 0; width: 4px; background: #047857; }
+  #bus-stops li:first-child::before { top: 1.35rem; }
+  #bus-stops li:last-child::before { bottom: auto; height: 1.35rem; }
+  #bus-stops li::after { content: ""; position: absolute; left: 0.5rem; top: 1rem; width: 0.75rem; height: 0.75rem; border: 3px solid #047857; border-radius: 50%; background: var(--bg); }
+  .bus-stop { display: block; width: 100%; padding: 0.55rem 0; border-radius: 0; border-bottom: 1px solid var(--border); background: none; color: var(--text); text-align: left; }
+  #bus-stops .arrivals { padding-bottom: 0.6rem; }
+  /* on the line, between the stop it has left and the one it is heading for */
+  .bus-here { position: absolute; z-index: 1; left: -0.1rem; top: -1rem; display: grid; place-items: center; width: 2rem; height: 2rem; padding: 0; border: 2px solid var(--bg); border-radius: 50%; background: #2563eb; color: #fff; }
+  .bus-here small { position: absolute; right: -0.35rem; top: -0.35rem; padding: 0 0.25rem; border-radius: 0.6rem; background: var(--text); color: var(--bg); font-size: 0.65rem; font-weight: 700; }
+  .bus-now span { position: absolute; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 0.2rem; white-space: nowrap; padding: 0.15rem 0.5rem; border: 2px solid #fff; border-radius: 1rem; background: #2563eb; color: #fff; font: 700 0.8rem/1.3 system-ui, sans-serif; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+  #panel-bus.old .bus-here, #panel-bus.old .bus-now span { background: #6b7280; }
   .end-pin { width: 14px; height: 14px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.5); }
 
   /* where the route form is narrow, the planner choice, History and Options still share one row */
@@ -315,6 +342,14 @@
     #route-map { height: calc(100vh - var(--head) - 1rem); height: calc(100dvh - var(--head) - 1rem - env(safe-area-inset-bottom)); }
     #trip { margin-top: 0; }
     .show-map { display: none; }
+
+    /* a bus service: its stops scroll beside a map that stays in sight */
+    #panel-bus:not([hidden]) { display: grid; grid-template: auto 1fr / clamp(17rem, 38vw, 28rem) minmax(0, 1fr); align-items: start; column-gap: 1.25rem; }
+    #bus-top, #bus-stops { grid-column: 1; }
+    #bus-stops { margin-top: 0; }
+    #bus-map-wrap { grid-area: 1 / 2 / 3 / 3; position: sticky; top: var(--head); }
+    #bus-map { height: calc(100vh - var(--head) - 1rem); height: calc(100dvh - var(--head) - 1rem - env(safe-area-inset-bottom)); }
+    #bus-top .back { margin-top: 0; }
   }
   /* a phone held sideways is short of height, so everything around the map is slimmer */
   @media (orientation: landscape) and (max-height: 500px) and (min-width: 560px) {
@@ -329,7 +364,7 @@
     body.fill #map-status { margin-bottom: 0.3rem; font-size: 0.8rem; }
     body.fill #panel-mrt:not([hidden]) { grid-template-columns: 11rem minmax(0, 1fr); column-gap: 0.75rem; }
     #mrt-status { font-size: 0.8rem; }
-    #route-map { height: calc(100vh - var(--head) - 0.5rem); height: calc(100dvh - var(--head) - 0.5rem - env(safe-area-inset-bottom)); }
+    #route-map, #bus-map { height: calc(100vh - var(--head) - 0.5rem); height: calc(100dvh - var(--head) - 0.5rem - env(safe-area-inset-bottom)); }
     .popup-arrivals, .popup-arrivals:has(.times) { max-height: 7rem; }
   }
 </style>
@@ -357,7 +392,7 @@
         <button id="theme-toggle" aria-label="Toggle theme">🌙</button>
       </div>
     </div>
-    <input id="search-q" type="search" placeholder="Stop, station, road, postal code or place" aria-label="Search bus stops and stations" autocomplete="off" />
+    <input id="search-q" type="search" placeholder="Bus number, stop, station or place" aria-label="Search bus numbers, stops, stations and places" autocomplete="off" />
     <div id="alert" hidden></div>
   </header>
 
@@ -443,6 +478,17 @@
       </div>
       <div id="route-map-wrap" class="map-wrap" hidden><div id="route-map"></div></div>
     </section>
+    <section id="panel-bus" hidden>
+      <div id="bus-top">
+        <button class="back" type="button" data-action="bus-back">‹ Back to results</button>
+        <div id="bus-head"></div>
+        <div id="bus-ways" role="radiogroup" aria-label="Direction"></div>
+        <div class="bus-live"><div><div id="bus-count" role="status"></div><div id="bus-read" class="sub"></div></div>
+          <button id="bus-refresh" type="button" class="icon-btn" title="Refresh bus positions" aria-label="Refresh bus positions"></button></div>
+      </div>
+      <div id="bus-map-wrap" class="map-wrap"><div id="bus-map"></div></div>
+      <ol id="bus-stops" aria-label="Stops, in order"></ol>
+    </section>
     <section id="panel-map" hidden>
       <div id="map-status" class="note"></div>
       <div class="map-wrap">
@@ -516,6 +562,7 @@
     let searchedCentre = null;     // map centre that the pins belong to
     const AREA_MAX = 10;
     let searchStops = [];
+    let searchServices = [];       // bus services whose number matches the search
     let places = [];               // OneMap matches for the current search
     let chosen = null;             // { place, stops, textStops, status } while showing stops near a place
     const arrivals = {};           // stop code -> html, so re-rendering keeps it
@@ -673,9 +720,11 @@
       const placeButton = (action, p, i, sub) => `<button class="place" data-action="${action}" data-index="${i}"><span class="name">${esc(p.Name)}</span><div class="sub">${esc(sub)}</div></button>`;
       $("search-places").innerHTML = chosen
         ? `<button class="back" data-action="back">‹ Back to results</button><h2>Stops within 500 m of ${esc(chosen.place.Name)}</h2>`
-        : (stations.length ? `<h2>MRT and LRT stations</h2>${stations.map((s, i) => placeButton("station", s, i, distanceText(fromMe(s.Latitude, s.Longitude)) || "Show bus stops nearby")).join("")}` : "") +
+        : (searchServices.length ? `<h2>Bus services</h2>${searchServices.map((s) =>
+            `<button class="place" data-action="service" data-no="${esc(s.ServiceNo)}"><span class="chip bus">${esc(s.ServiceNo)}</span> <span class="name">${esc(serviceEnds(s))}</span></button>`).join("")}` : "") +
+          (stations.length ? `<h2>MRT and LRT stations</h2>${stations.map((s, i) => placeButton("station", s, i, distanceText(fromMe(s.Latitude, s.Longitude)) || "Show bus stops nearby")).join("")}` : "") +
           (places.length ? `<h2>Places</h2>${places.map((p, i) => placeButton("place", p, i, p.Address)).join("")}` : "") +
-          ((stations.length || places.length) && searchStops.length ? "<h2>Bus stops</h2>" : "");
+          ((searchServices.length || stations.length || places.length) && searchStops.length ? "<h2>Bus stops</h2>" : "");
       updatePins();
     }
 
@@ -700,12 +749,19 @@
       const title = monitored === 0 ? ' title="From the timetable, not live tracking"' : "";
       return mins < 1 ? `<span class="${classes}"${title}>Arr</span>` : `<span class="${classes}"${title}>${mins} <small>min</small></span>`;
     }
+    // The kinds of bus, seen from the side: one row of windows, two rows, or two halves with a joint. LTA leaves the type
+    // out for some buses, and those get no icon, so that a missing one never has to be read as a single-decker.
+    const DECKS = {
+      SD: { name: "Single-decker", paths: '<g fill="currentColor" stroke="none"><path fill-rule="evenodd" d="M3.5 8h17a2 2 0 0 1 2 2V18.5H1.5V10a2 2 0 0 1 2-2zM3.6 10h4.2v3.4h-4.2zM9.9 10h4.2v3.4h-4.2zM16.2 10h4.2v3.4h-4.2z"/><circle cx="6.5" cy="19" r="2.1"/><circle cx="17.5" cy="19" r="2.1"/></g>' },
+      DD: { name: "Double-decker", paths: '<g fill="currentColor" stroke="none"><path fill-rule="evenodd" d="M3.5 1.5h17a2 2 0 0 1 2 2V18.5H1.5V3.5a2 2 0 0 1 2-2zM3.6 3.5h4.2v3.4h-4.2zM9.9 3.5h4.2v3.4h-4.2zM16.2 3.5h4.2v3.4h-4.2zM3.6 10h4.2v3.4h-4.2zM9.9 10h4.2v3.4h-4.2zM16.2 10h4.2v3.4h-4.2z"/><circle cx="6.5" cy="19" r="2.1"/><circle cx="17.5" cy="19" r="2.1"/></g>' },
+      BD: { name: "Bendy bus", paths: '<g fill="currentColor" stroke="none"><path fill-rule="evenodd" d="M2.0 8h7.0a1.5 1.5 0 0 1 1.5 1.5V18.5H0.5V9.5a1.5 1.5 0 0 1 1.5-1.5zM2.4 10h2.6v3.4h-2.6zM6 10h2.6v3.4h-2.6zM15.0 8h7.0a1.5 1.5 0 0 1 1.5 1.5V18.5H13.5V9.5a1.5 1.5 0 0 1 1.5-1.5zM15.4 10h2.6v3.4h-2.6zM19 10h2.6v3.4h-2.6zM10.5 9.5h1v7h-1zM12.5 9.5h1v7h-1z"/><circle cx="4.5" cy="19" r="2.1"/><circle cx="19.5" cy="19" r="2.1"/></g>' },
+    };
+    const deckSvg = (type, size) => (DECKS[type] ? `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">${DECKS[type].paths}</svg>` : "");
     const featureIcons = (bus) => {
       const draw = (title, paths) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="${title}"><title>${title}</title>${paths}</svg>`;
       const icons = [];
       if (bus.Feature === "WAB") icons.push(draw("Wheelchair accessible", '<circle cx="11" cy="4.500" r="1.500"/><path d="M11 8v6h5l2 5M11 11h4"/><path d="M8.500 15a5 5 0 1 0 7 7"/>'));
-      if (bus.Type === "DD") icons.push(draw("Double-decker", '<rect x="5" y="3" width="14" height="16" rx="2.500"/><path d="M5 8.500h14M5 13.500h14M8 19v2M16 19v2"/>'));
-      if (bus.Type === "BD") icons.push(draw("Bendy bus", '<rect x="2.500" y="7" width="19" height="9" rx="2"/><path d="M12 7v9M6 16v2M18 16v2"/>'));
+      if (DECKS[bus.Type]) icons.push(draw(DECKS[bus.Type].name, DECKS[bus.Type].paths));
       return icons.length ? `<span class="feat">${icons.join("")}</span>` : "";
     };
     const validPlace = (bus) => parseFloat(bus.Latitude) > 0 && parseFloat(bus.Longitude) > 0;
@@ -716,7 +772,7 @@
       const later = buses.slice(1).map((b) => (minutesTo(b.EstimatedArrival) < 1 ? "Arr" : minutesTo(b.EstimatedArrival)));
       const when = minutesTo(first.EstimatedArrival) < 1 ? "Arr" : `${minutesTo(first.EstimatedArrival)} min`;
       const where = validPlace(first)
-        ? ` data-lat="${esc(first.Latitude)}" data-lon="${esc(first.Longitude)}" data-svc="${esc(v.ServiceNo)}" data-when="${esc(when)}" data-dest="${esc(first.Destination || "")}" title="Show where this bus is"` : "";
+        ? ` data-lat="${esc(first.Latitude)}" data-lon="${esc(first.Longitude)}" data-svc="${esc(v.ServiceNo)}" data-type="${esc(first.Type || "")}" data-when="${esc(when)}" data-dest="${esc(first.Destination || "")}" title="Show where this bus is"` : "";
       return `<div class="eta"${where}><b>${esc(v.ServiceNo)}</b>${eta(first.EstimatedArrival, first.Monitored)}${loadText(first)}${featureIcons(first)}` +
         (later.length ? `<small class="later">then ${later.join(" · ")}${later.every((m) => m === "Arr") ? "" : " min"}</small>` : "") +
         (first.Destination ? `<small class="dest">to ${esc(first.Destination)}</small>` : "") + "</div>";
@@ -1012,7 +1068,7 @@
       const at = [parseFloat(d.lat), parseFloat(d.lon)], to = [stop.Latitude, stop.Longitude];
       L.polyline([at, to], { color: "#2563eb", weight: 3, dashArray: "6 6", interactive: false }).addTo(busLayer);
       L.marker(at, { zIndexOffset: 2000, interactive: false, icon: L.divIcon({ className: "bus-pin", iconSize: [0, 0],
-        html: `<span><b>${esc(d.svc)}</b> ${esc(d.when)}${d.dest ? ` to ${esc(d.dest)}` : ""}</span>` }) }).addTo(busLayer);
+        html: `<span>${deckSvg(d.type, 16)} <b>${esc(d.svc)}</b> ${esc(d.when)}${d.dest ? ` to ${esc(d.dest)}` : ""}</span>` }) }).addTo(busLayer);
       map.closePopup();
       map.fitBounds(L.latLngBounds([at, to]), { padding: [70, 70], maxZoom: 17 });
     }
@@ -2543,10 +2599,224 @@
       drawJourney();
     }
 
+    // ---- one bus service: its stops, and where its buses are now
+    const BUS_REFRESH = 30000;     // ms between looks at the buses, while the service is open
+    const BUS_MINUTES = 5;         // it stops looking by itself after this long, to spare the daily request quota
+    const BUS_OLD = 75000;         // positions older than this turn grey
+    let bus = null;                // the open service: { no, data, way, live, readAt, trouble, until, open, seq }
+    let busMap = null, busRoute = null, busNow = null;
+    let busTimer = null, busClock = null;
+    const busSvg = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="5" y="3" width="14" height="16" rx="3" fill="currentColor"/><rect x="7" y="6" width="10" height="6" rx="1" fill="#2563eb"/><path d="M8 19v2M16 19v2" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>';
+
+    // "Toa Payoh Int ⇄ Pasir Ris Int", "Bedok Int, loop at Siglap Rd"
+    function serviceEnds({ From, To, Loop, BothWays }) {
+      if (Loop) return `${From ? `${From}, loop` : "Loop"} at ${Loop}`;
+      if (!From || !To) return "Show its route";
+      return From === To ? `${From}, loop` : `${From} ${BothWays ? "⇄" : "→"} ${To}`;
+    }
+    const busWay = () => bus.data.directions[bus.way];
+    const wayName = (d) => (bus.data.Loop ? `Loop at ${bus.data.Loop}` : `To ${d.stops[d.stops.length - 1].Description}`);
+
+    async function openBus(no) {
+      showPanel("bus");
+      closeBus();
+      window.scrollTo(0, 0);
+      const mine = bus = { no, data: null, way: 0, live: null, readAt: 0, trouble: "", until: 0, open: new Set(), seq: 0 };
+      $("bus-head").innerHTML = `<span class="chip bus">${esc(no)}</span>`;
+      $("bus-ways").innerHTML = $("bus-stops").innerHTML = "";
+      $("bus-count").textContent = "Loading the route…";
+      $("bus-read").textContent = "";
+      $("bus-refresh").hidden = true;
+      if (busRoute) { busRoute.clearLayers(); busNow.clearLayers(); }
+      try {
+        const data = await api(`/service?no=${encodeURIComponent(no)}`);
+        if (bus !== mine) return;
+        mine.data = data;
+      } catch (e) {
+        if (bus === mine) $("bus-count").textContent = e.status === 404 ? `LTA has no route for bus ${no}.` : `Could not load the route: ${e.message}`;
+        return;
+      }
+      const { directions, Operator, Category } = mine.data;
+      const ends = directions[0].stops;
+      const about = [serviceEnds({ From: ends[0].Description, To: ends[ends.length - 1].Description, Loop: mine.data.Loop, BothWays: directions.length > 1 }), Operator,
+        Category && Category[0] + Category.slice(1).toLowerCase()].filter(Boolean);
+      $("bus-head").innerHTML = `<span class="chip bus">${esc(no)}</span><span class="name">${esc(about[0])}</span><div class="sub">${esc(about.slice(1).join(" · "))}</div>`;
+      $("bus-refresh").innerHTML = reloadSvg;
+      $("bus-refresh").hidden = false;
+      pickWay(0);
+    }
+    function closeBus() {
+      clearTimeout(busTimer);
+      clearInterval(busClock);
+      bus = null;
+    }
+
+    function pickWay(way) {
+      if (!bus || !bus.data) return;
+      Object.assign(bus, { way, live: null, trouble: "", open: new Set() });
+      const { directions } = bus.data;
+      $("bus-ways").innerHTML = directions.length < 2 ? "" : directions.map((d, i) =>
+        `<button type="button" role="radio" aria-checked="${i === way}" data-action="bus-way" data-index="${i}">${esc(wayName(d))}</button>`).join("");
+      $("bus-stops").innerHTML = busWay().stops.map((s, i) =>
+        `<li><span data-bus-slot="${i}"></span><button type="button" class="bus-stop" data-action="bus-stop" data-index="${i}" aria-expanded="false"><span class="name">${esc(s.Description)}</span><div class="sub">${esc(s.RoadName)} · ${esc(s.BusStopCode)}</div></button><div data-stop-box="${i}"></div></li>`).join("");
+      paintBuses();
+      drawBusRoute();
+      watchBuses();
+    }
+
+    // Looks at once, then every BUS_REFRESH while the page is in sight, until BUS_MINUTES have passed
+    function watchBuses() {
+      if (!bus || !bus.data) return;
+      bus.until = Date.now() + BUS_MINUTES * 60000;
+      clearInterval(busClock);
+      busClock = setInterval(paintAge, 1000);
+      lookForBuses();
+    }
+    async function lookForBuses() {
+      const mine = bus, way = bus.way, seq = ++bus.seq;
+      const current = () => bus === mine && mine.way === way && mine.seq === seq;
+      clearTimeout(busTimer);
+      $("bus-refresh").setAttribute("aria-busy", "true");
+      try {
+        const live = await api(`/buses?no=${encodeURIComponent(mine.no)}&direction=${busWay().direction}`);
+        if (!current()) return;
+        Object.assign(mine, { live, readAt: Date.now() - (live.age || 0) * 1000, trouble: "" });
+      } catch (e) {
+        if (!current()) return;
+        mine.trouble = e.message;
+      }
+      $("bus-refresh").setAttribute("aria-busy", "false");
+      paintBuses();
+      nextLook();
+    }
+    function nextLook() {
+      clearTimeout(busTimer);
+      if (!document.hidden && Date.now() + BUS_REFRESH <= bus.until) busTimer = setTimeout(lookForBuses, BUS_REFRESH);
+    }
+    $("bus-refresh").addEventListener("click", watchBuses);
+    document.addEventListener("visibilitychange", () => {
+      if (!bus || !bus.data) return;
+      if (document.hidden) clearTimeout(busTimer);
+      else if (Date.now() < bus.until) lookForBuses();
+      else paintAge();
+    });
+
+    // What the page can say about the buses. It never guesses a position: only what LTA gave, and when that was read.
+    function busCount() {
+      if (!bus.live) return bus.trouble ? "Could not get the bus positions" : "Looking for the buses…";
+      const { buses, due, unplaced } = bus.live;
+      if (buses.length) return `${buses.length} ${buses.length === 1 ? "bus" : "buses"} on the way now`;
+      if (unplaced) return "No live positions for this bus right now";
+      return due ? "No buses on the way yet" : "No buses listed for this direction now";
+    }
+    function paintAge() {
+      if (!bus || !bus.data) return;
+      const { live, trouble } = bus;
+      const old = !!live && Date.now() - bus.readAt > BUS_OLD;
+      const at = live && new Date(bus.readAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+      const text = !live ? trouble : [
+        `From LTA, read at ${at}.`,
+        trouble ? "The last refresh failed." : old || Date.now() >= bus.until ? "Tap refresh for newer ones." : "",
+        live.partial ? "Some stops did not answer, so buses may be missing." : "",
+        live.buses.length && live.unplaced ? "Buses without a live position are not shown." : "",
+        !live.buses.length && live.unplaced ? "Tap a stop for its expected times." : "",
+        !live.buses.length && !live.due ? "It may have finished for the day, or run only at other times." : ""].filter(Boolean).join(" ");
+      if ($("bus-read").textContent !== text) $("bus-read").textContent = text;
+      $("bus-read").classList.toggle("old", old || !!trouble);
+      $("panel-bus").classList.toggle("old", old);
+    }
+    function paintBuses() {
+      if (!bus || !bus.data) return;
+      const count = busCount();
+      if ($("bus-count").textContent !== count) $("bus-count").textContent = count;
+      paintAge();
+      const { stops } = busWay(), at = {};
+      (bus.live ? bus.live.buses : []).forEach((b, i) => (at[b.next] = at[b.next] || []).push(i));
+      document.querySelectorAll("[data-bus-slot]").forEach((el) => {
+        const next = +el.dataset.busSlot, here = at[next];
+        const label = here && `${here.length > 1 ? `${here.length} buses` : (DECKS[bus.live.buses[here[0]].Type] || { name: "Bus" }).name} between ${stops[next - 1].Description} and ${stops[next].Description}. Show on the map`;
+        el.innerHTML = here ? `<button type="button" class="bus-here" data-action="bus-here" data-index="${here[here.length - 1]}" title="${esc(label)}" aria-label="${esc(label)}">${(here.length === 1 && deckSvg(bus.live.buses[here[0]].Type, 19)) || busSvg}${here.length > 1 ? `<small>${here.length}</small>` : ""}</button>` : "";
+      });
+      drawBuses();
+    }
+
+    function toggleBusStop(i, only = false) {
+      const { BusStopCode: code } = busWay().stops[i];
+      const open = only || !bus.open.has(i);
+      if (open) bus.open.add(i); else bus.open.delete(i);
+      const box = document.querySelector(`[data-stop-box="${i}"]`);
+      box.innerHTML = open ? arrivalsDiv(code) : "";
+      box.previousElementSibling.setAttribute("aria-expanded", String(open));
+      if (open) loadArrivals(code);
+    }
+
+    async function drawBusRoute() {
+      const mine = bus;
+      try { await loadLeaflet(); } catch (e) { return; }
+      if (bus !== mine) return;
+      if (!busMap) {
+        busMap = L.map("bus-map").setView([1.3521, 103.8198], 12);
+        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&copy; OpenStreetMap contributors, LTA" }).addTo(busMap);
+        addLocateButtons("bus-map", busMap, 16);
+        busRoute = L.layerGroup().addTo(busMap);
+        busNow = L.layerGroup().addTo(busMap);
+      }
+      busMap.invalidateSize();
+      busMap.closePopup();
+      busRoute.clearLayers();
+      busNow.clearLayers();
+      const { stops } = busWay();
+      const path = stops.map((s) => [s.Latitude, s.Longitude]);
+      // LTA gives the stops, not the road between them
+      L.polyline(path, { color: "#047857", weight: 5, opacity: 0.8, interactive: false }).addTo(busRoute);
+      stops.forEach((s, i) => {
+        const box = document.createElement("div");
+        box.innerHTML = `<strong>${esc(s.Description)}</strong><div class="sub">${esc(s.RoadName)} · ${esc(s.BusStopCode)}</div><button type="button" class="popup-stops">Show arrivals</button><button type="button" class="popup-route">Route here</button>`;
+        box.querySelector(".popup-stops").addEventListener("click", () => {
+          busMap.closePopup();
+          toggleBusStop(i, true);
+          document.querySelector(`[data-stop-box="${i}"]`).previousElementSibling.scrollIntoView({ block: "center", behavior: "smooth" });
+        });
+        box.querySelector(".popup-route").addEventListener("click", () => routeTo({ name: s.Description, lat: s.Latitude, lon: s.Longitude, code: s.BusStopCode }));
+        const end = i === 0 || i === stops.length - 1;
+        L.circleMarker(path[i], { radius: end ? 7 : 5, weight: 3, color: "#047857", fillColor: "#fff", fillOpacity: 1 }).bindPopup(box).addTo(busRoute);
+      });
+      busMap.fitBounds(L.latLngBounds(path), { padding: [25, 25], maxZoom: 17 });
+      drawBuses();
+    }
+    let busMarkers = [];
+    function drawBuses() {
+      if (!busNow) return;
+      // a popup that is being read stays open, on the bus that is now nearest to where that one was
+      const read = busMarkers.find((m) => m.isPopupOpen()), was = read && read.getLatLng();
+      busNow.clearLayers();
+      const { stops } = busWay();
+      busMarkers = (bus.live ? bus.live.buses : []).map((b) => {
+        const facts = [LOADS[b.Load], DECKS[b.Type] && DECKS[b.Type].name, b.Feature === "WAB" && "Wheelchair accessible"].filter(Boolean).join(" · ");
+        const at = new Date(bus.readAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+        return L.marker([b.Latitude, b.Longitude], { zIndexOffset: 2000, title: `Bus ${bus.no}`,
+          icon: L.divIcon({ className: "bus-now", iconSize: [0, 0], popupAnchor: [0, -10], html: `<span>${deckSvg(b.Type, 18)}${esc(bus.no)}</span>` }) })
+          .bindPopup(`<strong>Bus ${esc(bus.no)}</strong><div>Next stop: ${esc(stops[b.next].Description)}</div><div class="sub">${esc(facts)}</div><div class="sub">Here at ${esc(at)}, from LTA</div>`, { autoPan: !was })
+          .addTo(busNow);
+      });
+      if (!was) return;
+      const far = (m) => metres(was.lat, was.lng, m.getLatLng().lat, m.getLatLng().lng);
+      const same = busMarkers.slice().sort((a, b) => far(a) - far(b))[0];
+      if (same && far(same) < 800) same.openPopup();
+    }
+    function showBusOnMap(i) {
+      const m = busMarkers[i];
+      if (!m) return;
+      if (!sideBySide.matches) $("bus-map-wrap").scrollIntoView({ block: "center", behavior: "smooth" });
+      busMap.setView(m.getLatLng(), Math.max(busMap.getZoom(), 15), { animate: false });
+      m.openPopup();
+    }
+
     // ---- tabs and search
     function showPanel(name) {
-      ["search", "favorites", "nearby", "map", "mrt", "route"].forEach((p) => ($(`panel-${p}`).hidden = p !== name));
+      ["search", "favorites", "nearby", "map", "mrt", "route", "bus"].forEach((p) => ($(`panel-${p}`).hidden = p !== name));
       if (following && $(following.view.id).closest("section").id !== `panel-${name}`) stopFollowing();      // its map is out of sight
+      if (name !== "bus") closeBus();
       if (trip) paintTrip();
       document.body.classList.toggle("fill", name === "map" || name === "mrt");        // these are one screen tall
       if (name === "mrt" && mrtMap) setTimeout(() => mrtMap.invalidateSize(), 50);
@@ -2579,19 +2849,22 @@
       clearTimeout(searchTimer);
       const seq = ++searchSeq;
       clearSearch();
-      if (q.length < 2) { showPanel(tab); render(); if (tab === "map") showMap(); if (tab === "mrt") showMrt(); if (tab === "route") showRoute(); return; }
+      // one digit can be a bus service; one letter says too little
+      if (q.length < 2 && !/^\d$/.test(q)) { showPanel(tab); render(); if (tab === "map") showMap(); if (tab === "mrt") showMrt(); if (tab === "route") showRoute(); return; }
       showPanel("search");
       render();   // station matches need no request, so show them at once
       searchTimer = setTimeout(async () => {
         if (seq !== searchSeq) return;
         $("search-status").textContent = "Searching…";
         try {
-          const { stops } = await api(`/search?q=${encodeURIComponent(q)}`);
+          const { stops, services = [] } = await api(`/search?q=${encodeURIComponent(q)}`);
           if (seq !== searchSeq) return;
           searchStops = stops;
-          $("search-status").textContent = stops.length ? `${stops.length}${stops.length === 30 ? "+" : ""} stops found` : "No bus stops match that name.";
+          searchServices = services;
+          $("search-status").textContent = stops.length ? `${stops.length}${stops.length === 30 ? "+" : ""} stop${stops.length === 1 ? "" : "s"} found`
+            : services.length ? "" : q.length < 2 ? "No bus service has that number." : /^\d{2,3}[a-z]{0,2}$/i.test(q) ? "No bus services or stops match that." : "No bus stops match that name.";
           render();
-          if (wantsPlaces(q)) searchTimer = setTimeout(() => findPlaces(q, seq), 600);
+          if (wantsPlaces(q) && !services.some((s) => s.exact)) searchTimer = setTimeout(() => findPlaces(q, seq), 600);
         } catch (e) {
           if (seq === searchSeq) $("search-status").textContent = `Search failed: ${e.message}`;
         }
@@ -2603,6 +2876,7 @@
     const wantsPlaces = (q) => (/^\d+$/.test(q) ? q.length === 6 : q.length >= 4);
     function clearSearch() {
       searchStops = [];
+      searchServices = [];
       places = [];
       chosen = null;
       $("search-places").innerHTML = "";
@@ -2685,6 +2959,11 @@
       if (action === "place") showPlace(places[el.dataset.index]);
       if (action === "station") showPlace(matchingStations($("search-q").value.trim())[el.dataset.index]);
       if (action === "back") backToResults();
+      if (action === "service") openBus(el.dataset.no);
+      if (action === "bus-back") showPanel("search");
+      if (action === "bus-way") pickWay(+el.dataset.index);
+      if (action === "bus-stop") toggleBusStop(+el.dataset.index);
+      if (action === "bus-here") showBusOnMap(+el.dataset.index);
       if (action === "reload") loadArrivals(code);
       if (action === "rename" && editingCode !== code) startRename(code);
       if (action === "remove") { removeFavorite(code); render(); }
