@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "tools"))
+sys.path[:0] = [str(ROOT / "tools"), str(ROOT), str(ROOT / "mcp-server")]
 sys.dont_write_bytecode = True
 
 import synthetic_network  # noqa: E402
@@ -65,6 +65,16 @@ def planner(app, synthetic):
     app.fetch_all = lambda path: synthetic[path]
     app.network()
     return app
+
+
+@pytest.fixture
+def transport(app, synthetic):
+    """transport_core.Transport over the web app's API code, with made-up data in place of LTA's"""
+    import fake_lta
+    import transport_core
+
+    fake_lta.set_up(app, synthetic)
+    return transport_core.Transport(app)
 
 
 def call(app, path, **params):

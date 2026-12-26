@@ -1,0 +1,113 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Optional: Amazon Bedrock AgentCore Gateway in front of the hosted Singapore Bus & Train MCP server. Deploy
+  ../api-gateway first; this calls its Lambda function directly, not through API Gateway.
+
+Parameters:
+  McpFunctionArn:
+    Type: String
+    AllowedPattern: "^arn:.+:lambda:.+:function:.+$"
+    Description: The McpFunctionArn output of the api-gateway stack
+  GatewayName:
+    Type: String
+    Default: sg-transport
+    AllowedPattern: "^([0-9a-zA-Z][-]?){1,48}$"
+  DiscoveryUrl:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^https://.+/\\.well-known/(openid-configuration|oauth-authorization-server).*$"
+    Description: >-
+      Empty = callers sign requests with AWS credentials (IAM). Set to your identity provider's discovery address to have
+      them bring its OAuth tokens instead; AllowedClientIds is then needed too.
+  AllowedClientIds:
+    Type: CommaDelimitedList
+    Default: ""
+    Description: With DiscoveryUrl, the OAuth client IDs whose tokens are let in, separated by commas
+
+Rules:
+  TokensNeedAClient:
+    RuleCondition: !Not [!Equals [!Ref DiscoveryUrl, ""]]
+    Assertions:
+      - Assert: !Not [!Contains [!Ref AllowedClientIds, ""]]
+        AssertDescription: With DiscoveryUrl set, give AllowedClientIds too. Without it, anyone the identity provider knows would be let in.
+
+Conditions:
+  UsesTokens: !Not [!Equals [!Ref DiscoveryUrl, ""]]
+
+Resources:
+  GatewayRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: bedrock-agentcore.amazonaws.com }
+            Action: "sts:AssumeRole"
+            Condition:
+              StringEquals: { "aws:SourceAccount": !Ref AWS::AccountId }
+              ArnLike: { "aws:SourceArn": !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:gateway/*" }
+      Policies:
+        - PolicyName: call-mcp-function
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: "lambda:InvokeFunction"
+                Resource: !Ref McpFunctionArn
+
+  Gateway:
+    Type: AWS::BedrockAgentCore::Gateway
+    Properties:
+      Name: !Ref GatewayName
+      Description: Singapore Bus & Train
+      RoleArn: !GetAtt GatewayRole.Arn
+      ProtocolType: MCP
+      ProtocolConfiguration:
+        Mcp:
+          SupportedVersions: ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]
+          Instructions: >-
+            Singapore public transport: live bus arrivals, bus services and where their buses are, first and last buses,
+            MRT and LRT crowds and alerts, and journey planning. Bus stops have five-digit codes: search finds them.
+      AuthorizerType: !If [UsesTokens, CUSTOM_JWT, AWS_IAM]
+      AuthorizerConfiguration: !If
+        - UsesTokens
+        - CustomJWTAuthorizer:
+            DiscoveryUrl: !Ref DiscoveryUrl
+            AllowedClients: !Ref AllowedClientIds
+        - !Ref AWS::NoValue
+
+  Tools:
+    Type: AWS::BedrockAgentCore::GatewayTarget
+    Properties:
+      GatewayIdentifier: !GetAtt Gateway.GatewayIdentifier
+      Name: sg                   # clients see the tools as sg___search and so on
+      Description: Singapore Bus & Train tools
+      CredentialProviderConfigurations:
+        - CredentialProviderType: GATEWAY_IAM_ROLE
+      TargetConfiguration:
+        Mcp:
+          Lambda:
+            LambdaArn: !Ref McpFunctionArn
+            ToolSchema:
+              InlinePayload:
+                # Written by tool_schema.py from ../sg_mcp.py. Do not edit by hand.
+                # <tools>
+                - {"Name": "search", "Description": "Find bus services by number, MRT and LRT stations, bus stops by name, road or code, and places.", "InputSchema": {"Type": "object", "Properties": {"query": {"Type": "string", "Description": "Bus number, station, stop name or code, road, postal code or address"}}, "Required": ["query"]}}
+                - {"Name": "bus_arrivals", "Description": "The next three buses of each service at a bus stop: minutes until they come, how full they are and what kind they are.", "InputSchema": {"Type": "object", "Properties": {"stop_code": {"Type": "string", "Description": "Five-digit bus stop code, such as 83139"}, "service_no": {"Type": "string", "Description": "Only this bus service"}}, "Required": ["stop_code"]}}
+                - {"Name": "nearby_stops", "Description": "Bus stops near a place, nearest first (at most 20).", "InputSchema": {"Type": "object", "Properties": {"place": {"Type": "string", "Description": "Where: a station (Bishan), bus stop code or name, latitude,longitude (1.3508,103.8481), or, if the server has a OneMap login, a postal code, address or place name"}, "radius_km": {"Type": "number", "Description": "0.1 to 2 km. Default: 0.5"}}, "Required": ["place"]}}
+                - {"Name": "bus_service", "Description": "A bus service's stops, in order, for each direction.", "InputSchema": {"Type": "object", "Properties": {"service_no": {"Type": "string", "Description": "Bus service number, such as 123 or 117M"}}, "Required": ["service_no"]}}
+                - {"Name": "live_buses", "Description": "Where the buses of a service are now, with the next stop of each. For when a bus reaches a stop, use bus_arrivals.", "InputSchema": {"Type": "object", "Properties": {"service_no": {"Type": "string", "Description": "Bus service number, such as 123 or 117M"}, "direction": {"Type": "integer", "Description": "1 or 2, as bus_service numbers them. Leave out for each direction (one of: 1, 2)"}}, "Required": ["service_no"]}}
+                - {"Name": "first_last_bus", "Description": "First and last bus times of each service at a stop, as [first, last], on weekdays, Saturdays and Sundays.", "InputSchema": {"Type": "object", "Properties": {"stop_code": {"Type": "string", "Description": "Five-digit bus stop code, such as 83139"}}, "Required": ["stop_code"]}}
+                - {"Name": "service_alerts", "Description": "Train disruptions now, and LTA's train and bus notices.", "InputSchema": {"Type": "object", "Properties": {}}}
+                - {"Name": "station_crowd", "Description": "How busy each station of an MRT or LRT line is now: low, moderate or high.", "InputSchema": {"Type": "object", "Properties": {"line": {"Type": "string", "Description": "NS, EW, NE, CC, DT, TE, BP, SK or PG, or the line's name"}}, "Required": ["line"]}}
+                - {"Name": "plan_journey", "Description": "Journeys between two places by bus, MRT and LRT, leaving now. \"from\" and \"to\" in the answer say which places were understood; check \"others\" there if a name could mean several.", "InputSchema": {"Type": "object", "Properties": {"origin": {"Type": "string", "Description": "Where from: a station (Bishan), bus stop code or name, latitude,longitude (1.3508,103.8481), or, if the server has a OneMap login, a postal code, address or place name"}, "destination": {"Type": "string", "Description": "Where to, written the same ways"}, "mode": {"Type": "string", "Description": "Travel by bus, rail, or both (one of: both, bus, rail). Default: both"}, "planner": {"Type": "string", "Description": "onemap has timetables and fares; own is this project's planner, with estimated times; both asks the two; auto is onemap if the server has a login for it, or own (one of: auto, onemap, own, both). Default: auto"}, "max_walk_metres": {"Type": "integer", "Description": "Longest walk, 100 to 1500. Default: 600"}, "change_cost_minutes": {"Type": "number", "Description": "Minutes that each change counts as when ranking, 0 to 30. Default: 5"}}, "Required": ["origin", "destination"]}}
+                # </tools>
+
+Outputs:
+  GatewayUrl:
+    Description: Address for MCP clients
+    Value: !GetAtt Gateway.GatewayUrl
+  GatewayArn:
+    Description: For IAM policies that allow bedrock-agentcore:InvokeGateway
+    Value: !GetAtt Gateway.GatewayArn

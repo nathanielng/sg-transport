@@ -1,9 +1,10 @@
 # Singapore Bus & Train
 
-Singapore bus stops, live bus arrivals, MRT and LRT stations and service alerts, using the LTA DataMall API. This repo has two parts:
+Singapore bus stops, live bus arrivals, MRT and LRT stations and service alerts, using the LTA DataMall API. This repo has three parts:
 
 - **Web app**: a mobile-friendly page and a small API. Run it on your computer or on AWS. See [Web app](#web-app).
-- **`sg_transport.py`**: a command-line tool that runs locally. See [CLI.md](CLI.md).
+- **`sg_transport.py`**: the same from the command line. See [CLI.md](CLI.md).
+- **MCP server**: the same for AI assistants such as Claude, [on your computer](mcp-server/local/) or [hosted on AWS](mcp-server/api-gateway/), with [AgentCore Gateway](mcp-server/agentcore-gateway/) as an option. See [mcp-server](mcp-server/).
 
 [Project page](https://nathanielng.github.io/sg-transport/)
 
@@ -194,12 +195,12 @@ The MRT and LRT data comes from the page: `build/build.py` writes it into the La
 
 ```bash
 uv pip install -r requirements-dev.txt     # or: pip install -r requirements-dev.txt
-python3 -m pytest                          # about 200 tests, offline, in about 45 s
+python3 -m pytest                          # about 260 tests, offline, in about a minute
 npm install --no-save jsdom                # optional, with Node.js: also tests the page
 python3 -m pytest -m live                  # LTA DataMall for real, journey planner included: needs LTA_API_KEY in .env
 ```
 
-The offline tests replace LTA and OneMap with fakes, and run the journey planner on a small hand-built network, where the right answers are known, and on the made-up network in `tools/synthetic_network.py`. They also check that `bus-stop-finder.yaml` matches what `build/build.py` makes. The live tests are skipped when no key is set, and the page tests (`tests/page/`) when Node.js or jsdom is missing.
+The offline tests replace LTA and OneMap with fakes, and run the journey planner on a small hand-built network, where the right answers are known, and on the made-up network in `tools/synthetic_network.py`. They also check that `bus-stop-finder.yaml` matches what `build/build.py` makes, connect a real MCP client to the local MCP server, and call the hosted one's code as API Gateway and AgentCore Gateway would. The live tests are skipped when no key is set, and the page tests (`tests/page/`) when Node.js or jsdom is missing.
 
 ### Files
 
@@ -212,10 +213,14 @@ The offline tests replace LTA and OneMap with fakes, and run the journey planner
 | `build/keyfn.py` | Custom resource: creates or reads the API key in Parameter Store |
 | `build/pagefn.py` | Custom resource: uploads the page and icon to S3 |
 | `build/template.tpl.yaml` | Template source, with placeholders |
-| `build/build.py` | Inlines the code, page and icon into the template, and the page's MRT and LRT data into the API code |
+| `build/build.py` | Inlines the code, page and icon into the template |
+| `build/lambda_code.py` | Puts the page's MRT and LRT data into the API code, for `build.py` and the hosted MCP server |
 | `build/lines.py` | Refreshes the MRT and LRT line data in the page from the LTA train timetable |
 | `build/stations.py` | Refreshes the MRT and LRT station list and exits in the page from data.gov.sg |
 | `build/apple-touch-icon.png`, `build/icon.svg` | Home screen icon and its source |
+| `transport_core.py` | What the command line and the MCP servers share: calls `build/app.py` and shortens its answers |
+| `sg_transport.py` | The command line |
+| `mcp-server/` | The MCP server: its tools, and a folder for each way to run it |
 | `tools/bench_route.py` | Times the journey planner on random trips |
 | `tools/bench_cold_start.py` | Times a new Lambda's first search, with and without the copy in S3 |
 | `tools/compare_planners.py` | Compares the journey planner with an earlier commit's, for speed and answers |
