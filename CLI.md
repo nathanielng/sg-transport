@@ -1,19 +1,21 @@
 # Command-line tool (`sg_transport.py`)
 
-A comprehensive command-line tool for finding bus stops and checking real-time bus arrivals in Singapore.
+Singapore's buses and trains from the command line: stops, live arrivals, bus services and where their buses are, crowds, alerts and journeys. It runs the same code as the web app (`build/app.py`), so both give the same answers. To give these to an AI assistant instead, see the [MCP server](mcp-server/).
 
 ### Features
 
+- **Everything the web app's API answers**: see [Commands](#commands)
+- **JSON output**: add `--json` to any command
 - **Real-Time Bus Arrivals**: Check arrival times for buses at any bus stop
 - **Automatic Location Detection**: Uses IP geolocation or advanced GPS/WiFi triangulation
-- **Smart Caching**: Caches bus stop data for 24 hours to reduce API calls
+- **Caching**: Keeps LTA's lists of stops, routes and services for 24 hours, shared with `local_server.py`
 - **Flexible Search Options**: Search by bus stop code, coordinates, or current location
 - **Error Handling**: API key validation and comprehensive error handling
 - **Efficient Pagination**: Fetches all 5000+ bus stops from Singapore
 
 ## Prerequisites
 
-- Python 3.8 or higher
+- Python 3.11 or higher
 - [uv](https://docs.astral.sh/uv/) - Fast Python package installer (recommended)
 - LTA DataMall API key
 
@@ -82,25 +84,41 @@ Add your API key to the `.env` file:
 LTA_API_KEY=your_actual_api_key_here
 ```
 
-## Quick Start
+For postal codes, addresses, place names and OneMap's journey planner, add a [OneMap](https://www.onemap.gov.sg/apidocs/register) login too, as `ONEMAP_EMAIL` and `ONEMAP_PASSWORD`.
 
-After installation, try these commands:
+## Commands
+
+| Command | What it shows |
+|---|---|
+| `search <text>` | Bus services, stations, stops and (with OneMap) places that match |
+| `arrivals <stop code> [--service 123]` | The next three buses of each service, how full they are and what kind |
+| `stop <stop code>` | A stop's name, road and position |
+| `nearby [--at <place>] [--radius 0.5]` | Bus stops near a place, or near you (also `--lat` and `--lon`, or `--gps`) |
+| `bus <number>` | A service's stops, in order, for each direction |
+| `buses <number> [--direction 1]` | Where its buses are now |
+| `firstlast <stop code>` | First and last buses on weekdays, Saturdays and Sundays |
+| `route <from> <to>` | Journeys, leaving now |
+| `crowd <line>` | How busy a line's stations are: `NS`, `EW`, `NE`, `CC`, `DT`, `TE`, `BP`, `SK`, `PG`, or the line's name |
+| `alerts` | Train disruptions, and train and bus notices |
 
 ```bash
-# Check bus arrivals at a specific stop
-python sg_transport.py --bus-stop 13011
-
-# Find bus stops near your current location
-python sg_transport.py
-
-# Search for a bus stop by code
-python sg_transport.py --search-stop 13011
-
-# Find all stops on a road
-python sg_transport.py --search-road "Orchard"
+python sg_transport.py search "toa payoh"
+python sg_transport.py arrivals 13011
+python sg_transport.py buses 123
+python sg_transport.py route Bishan "Changi Airport"
+python sg_transport.py route 238801 83139 --mode bus --walk 400 --planner both
+python sg_transport.py crowd NS --json
 ```
 
-## Usage
+Every command also takes `--json`, `--no-cache` (fetch LTA's lists again) and `--debug`. `python sg_transport.py route --help` shows a command's own options. Results go to stdout and messages to stderr. The exit code is 0 when it worked and 1 when it didn't.
+
+**Places**, for `route` and `nearby --at`, are a station name or code (`Bishan`, `NS17`), a bus stop code or name, `lat,lon`, or, with a OneMap login, a postal code, address or place name. The first line of the result says which place was understood.
+
+**Planners**, for `route --planner`: `onemap` has timetables and fares; `own` is this project's, with estimated times; `both` puts the two in one list; and `auto`, the default, is OneMap when its login is set, or ours. The README explains [how they differ](README.md#journey-planning).
+
+## The older options
+
+These came before the commands, and still work as they did.
 
 ### Check Bus Arrivals at a Specific Stop
 
@@ -112,17 +130,6 @@ python sg_transport.py --bus-stop 13011
 
 # Or use the short form
 python sg_transport.py -b 13011
-```
-
-**Output:**
-```
-Bus Stop: 13011
-Bus      Next Bus     Load               2nd Bus      3rd Bus     
-Bus 14   2 min        🟢 Seats           8 min        15 min      
-Bus 16   Arriving     🟡 Standing        12 min       N/A         
-Bus 175  5 min        🔴 Limited         18 min       25 min      
-
-Legend: 🟢 Seats Available | 🟡 Standing Available | 🔴 Limited Standing
 ```
 
 ### Find Nearby Bus Stops
@@ -186,41 +193,20 @@ python sg_transport.py --search-road "Orchard"
 python sg_transport.py --search-road "Toa Payoh"
 ```
 
-### Command Line Options
+### All of them
 
-```
-usage: sg_transport.py [-h] [--bus-stop BUS_STOP] [--search-stop SEARCH_STOP]
-                          [--search-road SEARCH_ROAD] [--lat LAT] [--lon LON]
-                          [--radius RADIUS] [--no-cache] [--gps] [--debug]
+| Option | What it does |
+|---|---|
+| `--bus-stop`, `-b` | Arrivals at a stop |
+| `--search-stop`, `-s` | A stop's details |
+| `--search-road`, `-r` | Stops on roads with this in their name |
+| `--lat`, `--lon` | Stops near these coordinates |
+| `--radius` | In kilometres (default: 0.5) |
+| `--gps` | More accurate location detection (needs `geocoder`) |
+| `--no-cache` | Fetch LTA's lists again |
+| `--debug` | Show debug logging |
 
-Find nearby bus stops in Singapore
-
-optional arguments:
-  -h, --help            show this help message and exit
-  --bus-stop BUS_STOP, -b BUS_STOP
-                        Bus stop code to check arrivals (e.g., 13011)
-  --search-stop SEARCH_STOP, -s SEARCH_STOP
-                        Search for bus stop details by code (e.g., 13011)
-  --search-road SEARCH_ROAD, -r SEARCH_ROAD
-                        Search for bus stops by road name (e.g., "Orchard Road")
-  --lat LAT             Latitude of the location
-  --lon LON             Longitude of the location
-  --radius RADIUS       Search radius in kilometers (default: 0.5)
-  --no-cache            Force fetch fresh data from API instead of using cache
-  --gps                 Use advanced GPS/WiFi triangulation for better location
-                        accuracy (requires geocoder library)
-  --debug               Show debug logging
-
-Examples:
-  sg_transport.py                           # Use current location (IP-based)
-  sg_transport.py --bus-stop 13011          # Check arrivals at stop 13011
-  sg_transport.py --search-stop 13011       # Show details for stop 13011
-  sg_transport.py --search-road "Orchard"   # Find all stops on Orchard Road
-  sg_transport.py --lat 1.2834 --lon 103.8607  # Use specific coordinates
-  sg_transport.py --radius 1.0              # Search within 1km radius
-  sg_transport.py --no-cache                # Force fresh data from API
-  sg_transport.py --gps                     # Use advanced GPS detection
-```
+With none of the first four, it shows the stops near your current location.
 
 ### Programmatic Usage
 
@@ -270,6 +256,11 @@ nearby = find_nearby_bus_stops(latitude, longitude, radius_km=0.5)
 # Option 7: Force refresh cache (bypass 24-hour cache)
 nearby = find_nearby_bus_stops(latitude, longitude, radius_km=0.5, use_cache=False)
 
+# Everything the commands use, as short dictionaries
+import transport_core
+transport = transport_core.load_local()
+journeys = transport.journey("Bishan", "Changi Airport")
+
 # Process the data yourself
 for stop in nearby:
     print(f"{stop['BusStopCode']}: {stop['RoadName']} - {stop['Distance']}m away")
@@ -277,10 +268,12 @@ for stop in nearby:
 
 ### Caching Behavior
 
-- **First run**: Fetches all ~5000 bus stops from API and saves to `data/bus_stops_cache.json`
-- **Subsequent runs**: Uses cached data if less than 24 hours old
-- **Cache expiry**: Automatically refreshes cache after 24 hours
-- **Manual refresh**: Pass `use_cache=False` to force fresh data
+- LTA's lists of stops, routes and services are kept in the temp folder (`bus-stop-finder-*.json`) for 24 hours, and shared with `local_server.py` and the local MCP server
+- Finding stops needs only the first list (about 11 calls to LTA). Bus routes, first and last buses and our journey planner need the routes too (about 88 calls in all), so the first of those in a day takes some seconds
+- Live arrivals, positions, crowds and alerts are always asked for afresh
+- `--no-cache`, or `use_cache=False`, fetches the lists again. If LTA does not answer, the old ones are kept
+
+Earlier versions kept the stops in `data/bus_stops_cache.json`. That file is no longer used, and you can delete it.
 
 ## Location Detection
 
@@ -364,27 +357,9 @@ Code     Road Name                 Description                    Distance (m)
 Total: 12 bus stops found
 ```
 
-## Files Generated
-
-- `data/bus_stops_cache.json`: Cached bus stop data (auto-generated), in the `data/` folder next to `sg_transport.py` wherever you run it from
-- Contains timestamp and all bus stop information
-- Automatically refreshed every 24 hours
-- The `data/` directory is created automatically if it doesn't exist
-
-## API Rate Limits
-
-- LTA DataMall API returns 500 records per call
-- Script handles pagination automatically
-- Caching reduces API calls significantly
-- First run makes ~10-12 API calls to fetch all stops
-- Subsequent runs use cache (0 API calls within 24 hours)
-- Bus arrival queries make 1 API call per request (not cached)
-
 ## Notes
 
 - The API requires an AccountKey (lowercase 'a') in the header for authentication
-- Bus stop data is relatively static, so 24-hour caching is reasonable
-- Bus arrival data is real-time and not cached
 - The Haversine formula provides accurate distance calculations for nearby locations
 - Load indicators help you decide which bus to board based on available space
 
@@ -399,7 +374,7 @@ If you get authentication errors:
 
 ### Location Detection Issues
 
-If location detection fails:
+If location detection fails, Marina Bay Sands is used, with a warning:
 - Try using `--gps` flag for better accuracy
 - Manually specify coordinates with `--lat` and `--lon`
 - Check your internet connection
@@ -409,8 +384,7 @@ If location detection fails:
 
 If you're seeing stale data:
 - Use `--no-cache` flag to force fresh data
-- Delete `data/bus_stops_cache.json` manually
-- Check file permissions on the `data/` directory
+- Delete the `bus-stop-finder-*.json` files in your temp folder
 
 ### Import Errors
 

@@ -1,5 +1,7 @@
 """The command-line tool, sg_transport.py, with LTA replaced by fakes."""
 import json
+import os
+import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -8,11 +10,10 @@ from conftest import ROOT, STOPS, load_module
 
 
 @pytest.fixture
-def cli(monkeypatch, tmp_path):
+def cli(monkeypatch, transport):
     monkeypatch.setenv("LTA_API_KEY", "test-key-1234")
     module = load_module(ROOT / "sg_transport.py", "sg_transport_under_test")
-    module.DATA_DIR = tmp_path / "data"
-    module.CACHE_FILE = module.DATA_DIR / "bus_stops_cache.json"
+    module._transport = transport
 
     def no_network(*args, **kwargs):
         raise AssertionError("a test tried to reach the network")
@@ -21,22 +22,22 @@ def cli(monkeypatch, tmp_path):
     return module
 
 
+@pytest.fixture
+def few_stops(cli, stops):
+    """The command line with conftest's handful of stops in place of the made-up network"""
+    return cli
+
+
 def test_importing_has_no_side_effects(monkeypatch, tmp_path):
     # it used to raise without a key and create data/ in whatever folder it was imported from
     monkeypatch.delenv("LTA_API_KEY", raising=False)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr("dotenv.load_dotenv", lambda *a, **k: False)
     module = load_module(ROOT / "sg_transport.py", "sg_transport_no_key")
-    assert module.LTA_API_KEY is None
-    assert not (tmp_path / "data").exists()
-    assert module.DATA_DIR == ROOT / "data"
+    assert module.LTA_API_KEY is None and module._transport is None
+    assert not list(tmp_path.iterdir())
     with pytest.raises(SystemExit, match="LTA_API_KEY"):
         module.require_api_key()
-
-
-def test_haversine(cli):
-    assert cli.haversine_distance(1.3, 103.8, 1.3, 103.8) == 0
-    assert cli.haversine_distance(1.2834, 103.8607, 1.4382, 103.7890) == pytest.approx(18.9, abs=0.3)
 
 
 def test_format_arrival_time(cli):
@@ -56,48 +57,29 @@ def test_load_indicator(cli):
     assert cli.get_load_indicator("XYZ") == "XYZ"
 
 
-class FakeResponse:
-    def __init__(self, payload, status=200):
-        self.payload, self.status_code = payload, status
-
-    def raise_for_status(self):
-        if self.status_code >= 400:
-            import requests
-
-            raise requests.HTTPError(f"{self.status_code}")
-
-    def json(self):
-        return self.payload
+def test_no_cache_fetches_the_lists_again(cli):
+    app, calls = cli.transport().app, []
+    fetch = app.fetch_all
+    app.fetch_all = lambda path: calls.append(path) or fetch(path)
+    assert len(cli.get_all_bus_stops()) == 1500
+    cli.get_all_bus_stops()
+    assert calls == ["BusStops"], "kept in a file for a day"
+    cli.get_all_bus_stops(use_cache=False)
+    assert calls == ["BusStops"] * 2
+    assert time.time() - os.path.getmtime(app.CACHE) < 60
 
 
-def test_fetch_all_stops_pages_through_and_sets_a_timeout(cli, monkeypatch):
-    calls = []
+def test_the_old_lists_survive_a_failed_refresh(cli):
+    app = cli.transport().app
+    cli.get_all_bus_stops()
 
-    def fake_get(url, headers=None, params=None, timeout=None):
-        calls.append((url, headers, params, timeout))
-        skip = params["$skip"]
-        return FakeResponse({"value": STOPS[skip:skip + 2]})
+    def down(path):
+        raise TimeoutError("LTA")
 
-    monkeypatch.setattr(cli.requests, "get", fake_get)
-    assert cli.fetch_all_bus_stops_from_api() == STOPS
-    assert [c[2]["$skip"] for c in calls] == [0, 2, 4]
-    assert all(c[3] == cli.REQUEST_TIMEOUT for c in calls), "every request has a timeout, so a stalled one cannot hang the tool"
-    assert calls[0][0].endswith("/BusStops") and calls[0][1] == {"AccountKey": "test-key-1234"}
-
-
-def test_cache_round_trip_and_expiry(cli, monkeypatch):
-    calls = []
-    monkeypatch.setattr(cli, "fetch_all_bus_stops_from_api", lambda: calls.append(1) or STOPS)
-    assert cli.get_all_bus_stops() == STOPS
-    assert cli.CACHE_FILE.exists() and not list(cli.DATA_DIR.glob("*.part"))
-    assert cli.get_all_bus_stops() == STOPS and len(calls) == 1
-    data = json.loads(cli.CACHE_FILE.read_text())
-    data["cached_at"] = (datetime.now() - timedelta(hours=25)).isoformat()
-    cli.CACHE_FILE.write_text(json.dumps(data))
-    assert cli.get_all_bus_stops() == STOPS and len(calls) == 2
-    assert cli.get_all_bus_stops(use_cache=False) == STOPS and len(calls) == 3
-    cli.CACHE_FILE.write_text("{broken")
-    assert not cli.is_cache_valid()
+    app.fetch_all = down
+    with pytest.raises(TimeoutError):
+        cli.get_all_bus_stops(use_cache=False)
+    assert os.path.getsize(app.CACHE) > 1000
 
 
 def test_lookups(cli, monkeypatch):
@@ -109,25 +91,17 @@ def test_lookups(cli, monkeypatch):
     assert [s["BusStopCode"] for s in near] == ["09022", "09023"] and near[0]["Distance"] <= near[1]["Distance"]
 
 
-def test_bus_arrival_request_and_failure(cli, monkeypatch):
-    import requests
-
-    seen = {}
-
-    def fake_get(url, headers=None, params=None, timeout=None):
-        seen.update(url=url, params=params, timeout=timeout)
-        return FakeResponse({"Services": []})
-
-    monkeypatch.setattr(cli.requests, "get", fake_get)
-    assert cli.get_bus_arrival("09022", "7") == {"Services": []}
-    assert seen["url"].endswith("/v3/BusArrival") and seen["params"] == {"BusStopCode": "09022", "ServiceNo": "7"}
-    assert seen["timeout"] == cli.REQUEST_TIMEOUT
+def test_bus_arrivals_and_failure(cli):
+    data = cli.get_bus_arrival("00005")
+    assert {s["ServiceNo"] for s in data["Services"]} == {"28", "154"}
+    assert {s["ServiceNo"] for s in cli.get_bus_arrival("00005", "28")["Services"]} == {"28"}
 
     def down(*a, **k):
-        raise requests.ConnectionError("down")
+        raise TimeoutError("LTA")
 
-    monkeypatch.setattr(cli.requests, "get", down)
-    assert cli.get_bus_arrival("09022") is None
+    cli.transport().app.lta = down
+    assert cli.get_bus_arrival("00005") is None
+    assert cli.get_bus_arrival("not a stop") is None
 
 
 def test_display_arrivals_handles_missing_buses(cli, monkeypatch, capsys):
@@ -174,3 +148,52 @@ def test_main_reports_failures_with_an_exit_code(cli, monkeypatch):
 
     monkeypatch.setattr(cli, "get_all_bus_stops", boom)
     assert cli.main(["--search-road", "orchard"]) == 1
+
+
+# ---------------------------------------------------------------- the commands
+def run(cli, capsys, *argv):
+    code = cli.main(list(argv))
+    return code, capsys.readouterr().out
+
+
+@pytest.mark.parametrize("argv, expected", [
+    (["search", "bishan"], ["Bishan MRT", "CC15, NS17"]),
+    (["search", "12"], ["12  ", "120", "Stop 00012"]),
+    (["arrivals", "00005"], ["00005 Stop 00005", "3 min", "12 min (timetable)", "seats available, double deck, wheelchair accessible"]),
+    (["stop", "00005"], ["00005 Stop 00005 (Road)", "Latitude"]),
+    (["nearby", "--at", "Orchard MRT", "--radius", "1"], ["within 1.0 km of Orchard MRT", " m  0"]),
+    (["nearby", "--lat", "1.3513", "--lon", "103.849"], ["within 0.5 km of 1.3513, 103.849"]),
+    (["bus", "12"], ["Bus 12, direction 1", "direction 2"]),
+    (["buses", "12", "--direction", "2"], ["Bus 12 to", "Next stop"]),
+    (["firstlast", "00005"], ["05:30 - 23:45", "06:00 - 23:45", "none"]),
+    (["route", "Bishan", "changi airport", "--mode", "rail"], ["Bishan MRT to Changi Airport MRT", "1. ", "East West Line", "Change to", "our planner"]),
+    (["crowd", "north south line"], ["North South Line", "NS17", "high", "until 18:50"]),
+    (["alerts"], ["Train disruption on NSL", "- NSL: trains are slower"]),
+])
+def test_commands(cli, capsys, argv, expected):
+    code, out = run(cli, capsys, *argv)
+    assert code == 0
+    for text in expected:
+        assert text in out
+    code, as_json = run(cli, capsys, *argv, "--json")
+    assert code == 0 and json.loads(as_json)
+    assert run(cli, capsys, "--json", *argv)[0] == 0, "--json can come first too"
+
+
+@pytest.mark.parametrize("argv", [["stop", "99999"], ["arrivals", "123"], ["bus", "999"], ["crowd", "XX"], ["route", "238801", "Bishan"],
+                                  ["route", "1.0,100.0", "Bishan"], ["route", "zzqx", "Bishan"]])
+def test_commands_that_fail_say_why(cli, capsys, caplog, argv):
+    code, out = run(cli, capsys, *argv)
+    assert code == 1 and out == "" and caplog.records[-1].levelname == "ERROR" and len(caplog.records[-1].getMessage()) > 10
+
+
+def test_json_needs_a_command(cli, capsys):
+    with pytest.raises(SystemExit):
+        cli.main(["--json"])
+    assert "--json needs a command" in capsys.readouterr().err
+
+
+def test_the_older_options_print_what_they_did(cli, capsys):
+    assert "Bus Stop: 00005 - Stop 00005 (Road)" in run(cli, capsys, "--bus-stop", "00005")[1]
+    assert "Code:        00005" in run(cli, capsys, "-s", "00005")[1]
+    assert "(1500 found)" in run(cli, capsys, "--search-road", "road")[1]

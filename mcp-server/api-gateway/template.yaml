@@ -1,0 +1,257 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Singapore Bus & Train as a hosted MCP server: API Gateway (which asks for a key) and Lambda. Separate from the web
+  app's stack. Deploy with deploy.sh, which builds the Lambda package first.
+
+Parameters:
+  LtaKeyParameterName:
+    Type: String
+    Default: /bus-stop-finder/lta-api-key
+    AllowedPattern: "^/.+"
+    Description: Existing Parameter Store SecureString (aws/ssm key) with the LTA DataMall AccountKey. The web app's pipeline uses the same one.
+  OneMapParameterPrefix:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^/.+"
+    Description: >-
+      For postal codes, addresses and OneMap journey planning: Parameter Store prefix of a OneMap login, stored as
+      SecureStrings <prefix>-email and <prefix>-password (aws/ssm key). Empty = these are off.
+  DailyRequests:
+    Type: Number
+    Default: 500
+    MinValue: 1
+    Description: MCP requests allowed a day through API Gateway. Connecting and listing the tools count too.
+
+Conditions:
+  HasOneMap: !Not [!Equals [!Ref OneMapParameterPrefix, ""]]
+
+Resources:
+  # ---------------------------------------------------------------- the MCP server
+  McpFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: "sts:AssumeRole" }
+      Policies:
+        - PolicyName: mcp-server
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ["logs:CreateLogStream", "logs:PutLogEvents"]
+                Resource: !GetAtt McpLog.Arn
+              - Effect: Allow
+                Action: "ssm:GetParameter"
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${LtaKeyParameterName}"
+                  - !If
+                    - HasOneMap
+                    - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${OneMapParameterPrefix}-email"
+                    - !Ref AWS::NoValue
+                  - !If
+                    - HasOneMap
+                    - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${OneMapParameterPrefix}-password"
+                    - !Ref AWS::NoValue
+              - Effect: Allow
+                Action: "s3:GetObject"
+                Resource: !Sub "${DataBucket.Arn}/bus-data/*"
+              - Effect: Allow
+                Action: "lambda:InvokeFunction"
+                Resource: !GetAtt DataFunction.Arn
+
+  McpLog:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 30
+
+  McpFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      Description: Singapore Bus & Train MCP server
+      Runtime: python3.13
+      Architectures: [arm64]
+      Handler: handler.lambda_handler
+      MemorySize: 1769           # a full vCPU: the journey planner is CPU-bound
+      Timeout: 28                # API Gateway gives up at 29 s
+      Role: !GetAtt McpFunctionRole.Arn
+      LoggingConfig: { LogGroup: !Ref McpLog }
+      Environment:
+        Variables:
+          LTA_KEY_PARAMETER: !Ref LtaKeyParameterName
+          ONEMAP_PARAM_PREFIX: !Ref OneMapParameterPrefix
+          BUS_DATA_BUCKET: !Ref DataBucket
+          BUS_DATA_FUNCTION: !Ref DataFunction
+      Code: .build/
+
+  # ---------------------------------------------------------------- a copy of LTA's bus lists, as in the web app's stack
+  DataBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+
+  DataBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref DataBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource: [!GetAtt DataBucket.Arn, !Sub "${DataBucket.Arn}/*"]
+            Condition:
+              Bool: { "aws:SecureTransport": "false" }
+
+  DataFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: "sts:AssumeRole" }
+      Policies:
+        - PolicyName: write-bus-data
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ["logs:CreateLogStream", "logs:PutLogEvents"]
+                Resource: !GetAtt DataLog.Arn
+              - Effect: Allow
+                Action: "ssm:GetParameter"
+                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${LtaKeyParameterName}"
+              - Effect: Allow
+                Action: ["s3:PutObject", "s3:DeleteObject"]
+                Resource: !Sub "${DataBucket.Arn}/bus-data/*"
+
+  DataLog:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 30
+
+  DataFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      Description: Copies LTA's bus stops, routes and services to S3 (custom resource, and called by the MCP server)
+      Runtime: python3.13
+      Architectures: [arm64]
+      Handler: bus_data.handler
+      MemorySize: 512
+      Timeout: 300
+      Role: !GetAtt DataFunctionRole.Arn
+      LoggingConfig: { LogGroup: !Ref DataLog }
+      Environment:
+        Variables:
+          LTA_KEY_PARAMETER: !Ref LtaKeyParameterName
+          BUS_DATA_BUCKET: !Ref DataBucket
+      Code: .build/
+
+  # Makes the first copy when the stack is deployed, and empties the bucket when it is deleted
+  BusData:
+    Type: Custom::BusData
+    DependsOn: DataBucketPolicy
+    Properties:
+      ServiceToken: !GetAtt DataFunction.Arn
+      ServiceTimeout: 330
+      Bucket: !Ref DataBucket
+
+  # ---------------------------------------------------------------- API Gateway
+  Api:
+    Type: AWS::ApiGateway::RestApi
+    Properties:
+      Name: !Sub "${AWS::StackName}-api"
+      EndpointConfiguration:
+        Types: [REGIONAL]
+      ApiKeySourceType: HEADER
+
+  McpPath:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref Api
+      ParentId: !GetAtt Api.RootResourceId
+      PathPart: mcp
+
+  # ANY, so that the server can answer GET and DELETE with 405, as MCP clients expect
+  McpMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref Api
+      ResourceId: !Ref McpPath
+      HttpMethod: ANY
+      AuthorizationType: NONE
+      ApiKeyRequired: true       # nothing gets through without the key
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${McpFunction.Arn}/invocations"
+
+  # A deployment is a snapshot of the API: after a change to McpPath or McpMethod, rename this (ApiDeployment2 and so on)
+  ApiDeployment1:
+    Type: AWS::ApiGateway::Deployment
+    DependsOn: McpMethod
+    Properties:
+      RestApiId: !Ref Api
+
+  ApiStage:
+    Type: AWS::ApiGateway::Stage
+    Properties:
+      RestApiId: !Ref Api
+      DeploymentId: !Ref ApiDeployment1
+      StageName: prod
+      MethodSettings:
+        - { HttpMethod: "*", ResourcePath: "/*", ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 }
+
+  ApiInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref McpFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/*/mcp"
+
+  # API Gateway makes up the key. The GetKeyCommand output shows how to read it.
+  ApiKey:
+    Type: AWS::ApiGateway::ApiKey
+    DependsOn: ApiStage
+    Properties:
+      Name: !Sub "${AWS::StackName}-key"
+      Enabled: true
+
+  UsagePlan:
+    Type: AWS::ApiGateway::UsagePlan
+    DependsOn: ApiStage
+    Properties:
+      UsagePlanName: !Sub "${AWS::StackName}-usage-plan"
+      Throttle: { RateLimit: 5, BurstLimit: 10 }
+      Quota: { Limit: !Ref DailyRequests, Period: DAY }
+      ApiStages:
+        - { ApiId: !Ref Api, Stage: prod }
+
+  UsagePlanKey:
+    Type: AWS::ApiGateway::UsagePlanKey
+    Properties:
+      KeyId: !Ref ApiKey
+      KeyType: API_KEY
+      UsagePlanId: !Ref UsagePlan
+
+Outputs:
+  McpUrl:
+    Description: Address for MCP clients. They must send the key in an x-api-key header.
+    Value: !Sub "https://${Api}.execute-api.${AWS::Region}.${AWS::URLSuffix}/prod/mcp"
+  GetKeyCommand:
+    Description: Shows the key
+    Value: !Sub "aws apigateway get-api-key --api-key ${ApiKey} --include-value --query value --output text --region ${AWS::Region}"
+  McpFunctionArn:
+    Description: For the optional AgentCore Gateway stack (../agentcore-gateway)
+    Value: !GetAtt McpFunction.Arn

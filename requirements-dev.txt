@@ -1,2 +1,5 @@
 -r requirements.txt
+-r mcp-server/local/requirements.txt
+-r mcp-server/api-gateway/requirements.txt
 pytest>=8.0
+cfn-lint>=1.64          # checks the CloudFormation templates

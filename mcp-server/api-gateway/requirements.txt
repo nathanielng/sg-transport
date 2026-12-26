@@ -1,0 +1,3 @@
+# What goes into the Lambda package. boto3 comes with Lambda.
+mcp==2.4.1
+mangum==0.22.0
