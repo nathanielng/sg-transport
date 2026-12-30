@@ -35,7 +35,7 @@ Singapore bus stops, live bus arrivals, MRT and LRT stations and service alerts,
 - **Route** tab: journeys between two stops, stations, postal codes, places or your location, by bus, MRT and LRT or a mix. See [Journey planning](#journey-planning). A **Route here** button in map popups starts one
 - **Follow this journey** under a route result shows where you are along it, how many stops are left and when to get off. See [Following a journey](#following-a-journey)
 - A warning button appears in the header when LTA has train or bus notices, and turns red during a train disruption
-- **History** on the Route tab lists your past searches. Tap one to see its result again, or refresh it. See [Saved searches](#saved-searches)
+- **History** on the Route tab lists your past searches. Tap one to see its result again, refresh it, or remove it with its ✕. See [Saved searches](#saved-searches)
 - Favorites, saved route searches and the light/dark theme stay in the browser's `localStorage`
 - Has an iPhone home screen icon
 - Fits the screen it is on. Phones held upright get one column with the tabs along the bottom. Laptops, tablets and phones held sideways get the tabs down the left edge, stops as cards, and on the **Route** and **MRT** tabs the controls beside a full-height map. The width where it changes (760 px) is `SIDE` in `bus-index.html`, which must match the `@media` line in its styles
@@ -111,20 +111,24 @@ The **Route** tab has two planners, and a switch for **OneMap**, **Our planner**
 | Needs | A OneMap login, as for [place search](#place-search) | Nothing extra |
 | Options | Travel by, walk up to | Travel by, walk up to, and how much each change costs |
 
+Whichever is chosen, the list is shortest time first, and each journey says where you first board: the bus stop's number and name, or the station.
+
+- The time counts from now until you arrive. OneMap's times start when you set off, so the minutes until then (`startsIn` in the API's answer) are added, and shown as "set off after". Ours include the usual wait.
+- **Each change costs** affects which journeys our planner picks, not their order on the page. The CLI and the MCP servers still count it in the order.
+
 If OneMap is not set up, the page switches to our planner and says so.
 
 **Both** asks the two at once and puts their journeys in one list, each marked with who found it:
 
 - The first planner to answer is shown straight away, and the other's journeys join the list. If one fails, the page says so and shows the other's.
 - A journey both found is shown once: the same lines and buses in the same order, boarding and getting off within 400 m of each other. It has OneMap's times, fare and path, with our estimate beside them.
-- OneMap's times start when you set off, and ours include the usual wait. So here OneMap's also count the minutes until you set off (`startsIn` in the API's answer), and the page says how many.
-- The list is quickest first, with the change cost from **Options** added for each change. As one planner reads timetables and the other estimates, the order between them is approximate.
+- As one planner reads timetables and the other estimates, the order between them is approximate.
 
 #### Saved searches
 
 Finished searches are kept in the browser, and reused when both ends, the planner and its options are the same. "My location" counts as the same within 25 m. **History** lists them, newest first, with where from, where to and when. It also sets how long they are kept (or turns saving off), clears them, and downloads them as a JSON file.
 
-- Tap a past search to see its result as it was, or its ↻ to run it again now. Both put its own planner and options back in the form; your usual ones return when the page is reloaded, unless you change one.
+- Tap a past search to see its result as it was, or its ↻ to run it again now. Both put its own planner and options back in the form; your usual ones return when the page is reloaded, unless you change one. Its ✕ removes that search alone.
 - "My location" in a past search is where you were then, shown as "My location near Bishan". Refreshing starts from there, not from where you are now.
 - Searches are kept until you clear them, unless you choose 2 hours, 24 hours or 7 days. Kept without a limit, a result answers the same search made again for 24 hours; after that the planner is asked afresh. The list opens saved results of any age.
 - A saved result says when it was worked out. Its waits, and which services run, are for that time, so **Refresh** asks the planner afresh and updates the entry.
