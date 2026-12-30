@@ -235,6 +235,7 @@
   .journey.open { cursor: default; }
   .journey-head { display: flex; align-items: baseline; gap: 0.5rem; }
   .journey-head b { flex: none; font-size: 1.05rem; }
+  .boards { margin-top: 0.25rem; font-size: 0.88rem; overflow-wrap: anywhere; }
   .strip { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; margin-top: 0.35rem; font-size: 0.8rem; }
   .strip .sep { color: var(--text-faint); }
   .chip { padding: 0.05rem 0.4rem; border-radius: 0.3rem; font-weight: 700; white-space: nowrap; }
@@ -461,7 +462,7 @@
         <label>Travel by <select id="route-mode"><option value="both">Bus and train</option><option value="bus">Bus only</option><option value="rail">Train only</option></select></label>
         <label>Walk up to <select id="route-walk"><option value="300">300 m</option><option value="600">600 m</option><option value="900">900 m</option><option value="1200">1.2 km</option></select></label>
         <label data-own>Each change costs <span><input id="route-transfer" type="range" min="0" max="20" step="1" /> <output id="route-transfer-out"></output></span></label>
-        <div class="hint" data-own>Raise this to prefer journeys with fewer changes, even if they take longer.</div>
+        <div class="hint" data-own>Raise this for our planner to pick journeys with fewer changes, even if they take longer. The list is always shortest time first.</div>
       </div>
       <div id="route-history" hidden>
         <ul id="history-list" aria-label="Past searches"></ul>
@@ -1553,9 +1554,15 @@
       const searches = readHistory();
       const old = searches.find((s) => sameSearch(s, search));
       if (old && incomplete(data) && !incomplete(old)) return;    // half an answer does not replace a whole one
-      const entry = { at: Date.now(), ...search, walkWidened: data.walkWidened || null, ...(data.missing ? { missing: data.missing } : {}), journeys: data.journeys };
+      const entry = { at: Date.now(), ...search, walkWidened: data.walkWidened || null, ...(data.missing ? { missing: data.missing } : {}), journeys: byTime(data.journeys) };
       historyRefused = !writeHistory([entry, ...searches.filter((s) => s !== old)]);
       paintHistory();
+    }
+
+    // Removes one search. Found by what it is, not by its place in the list: another tab may have changed the history since.
+    function removeSearch(search) {
+      writeHistory(readHistory().filter((s) => !(s.at === search.at && sameSearch(s, search))));
+      paintHistory(`Removed ${endLabel(search.from)} → ${endLabel(search.to)}.`);
     }
 
     function savedAt(at) {
@@ -1574,12 +1581,13 @@
     }
 
     function pastSearch(s, i) {
-      const facts = [savedAt(s.at), minutes(totalTime(s.journeys[0])), s.planner === "both" ? "Both planners" : PLANNERS[s.planner],
+      const facts = [savedAt(s.at), minutes(totalTime(byTime(s.journeys)[0])), s.planner === "both" ? "Both planners" : PLANNERS[s.planner],
         { bus: "Bus only", rail: "Train only" }[s.mode], s.walk !== 600 ? `Walk up to ${distanceText(s.walk)}` : "",
         s.transfer != null && s.transfer !== 5 ? `Changes cost ${s.transfer} min` : ""].filter(Boolean).join(" · ");
       const ends = `${esc(endLabel(s.from))} → ${esc(endLabel(s.to))}`;
       return `<li><button type="button" class="past" data-past="${i}"><span class="name">${ends}</span><div class="sub">${esc(facts)}</div></button>
-        <button type="button" class="icon-btn" data-refresh="${i}" title="Search again now" aria-label="Refresh ${ends}">↻</button></li>`;
+        <button type="button" class="icon-btn" data-refresh="${i}" title="Search again now" aria-label="Refresh ${ends}">↻</button>
+        <button type="button" class="icon-btn danger" data-remove="${i}" title="Remove from history" aria-label="Remove ${ends}">✕</button></li>`;
     }
 
     function paintHistory(message) {
@@ -1593,7 +1601,7 @@
       $("history-download").disabled = $("history-clear").disabled = !count;
       $("history-note").textContent = [message, keepMs() ? `${count || "No"} saved search${count === 1 ? "" : "es"} in this browser.` : "Searches are not being saved.",
         historyRefused && keepMs() ? "This browser did not let the page store the last search." : "",
-        count ? "Tap one to see its result as it was, or ↻ to search again now." : "",
+        count ? "Tap one to see its result as it was, ↻ to search again now, or ✕ to remove it." : "",
         keepMs() ? `The same search made again${route.keep === "all" ? " within 24 hours" : ""} shows the saved journeys, with live bus times.` : ""].filter(Boolean).join(" ");
     }
     function toggleHistory(open) {
@@ -1747,14 +1755,14 @@
           got[planner] = { error: e.status === 503 && planner === "onemap" ? "off" : e.message };
         }
         const first = Object.keys(got).length === 1;
-        if (first && seq === routeSeq && (got[planner].journeys || []).length) showJourneys(combined(got, search));
+        if (first && seq === routeSeq && (got[planner].journeys || []).length) showJourneys(combined(got));
       }));
       if (got.onemap.error && got.own.error) {
         const onemap = got.onemap.error === "off" ? "OneMap planning is not set up on this server" : `OneMap: ${got.onemap.error}`;
         if (seq === routeSeq) planFailed(`Could not plan the journey: ${got.own.error}. ${onemap}`, saved);
         return;
       }
-      const data = combined(got, search);
+      const data = combined(got);
       saveSearch(search, data);
       if (seq === routeSeq) showJourneys(data);
     }
@@ -1762,6 +1770,7 @@
     // OneMap's journey time starts when you set off, which may be a while from now (startsIn). Ours includes the usual wait.
     // Counting OneMap's from now makes the two comparable.
     const totalTime = (j) => j.duration + (j.startsIn || 0);
+    const byTime = (journeys) => journeys.slice().sort((a, b) => totalTime(a) - totalTime(b) || a.transfers - b.transfers);
     const SAME_METRES = 400;               // boarding and getting off this close together is the same journey
 
     const ridesOf = (j) => j.legs.filter((l) => l.mode !== "walk");
@@ -1786,7 +1795,7 @@
       return { ...theirs, legs, by: ["onemap", "own"], ourTime: totalTime(ours) };
     }
     // One list from what the planners have answered so far, each journey once and marked with who found it (by).
-    function combined(got, search) {
+    function combined(got) {
       const list = [];
       ((got.onemap || {}).journeys || []).forEach((j) => { if (!list.some((k) => sameJourney(k, j))) list.push({ ...j, by: ["onemap"] }); });
       const theirs = list.length;
@@ -1795,10 +1804,8 @@
         for (let i = 0; i < theirs; i++) if (sameJourney(list[i], j)) { found = true; if (list[i].by.length === 1) list[i] = joined(list[i], j); }
         if (!found) list.push({ ...j, by: ["own"] });
       });
-      const score = (j) => totalTime(j) + search.transfer * 60 * j.transfers;
-      list.sort((a, b) => score(a) - score(b));
       const missing = Object.fromEntries(Object.entries(got).filter(([, a]) => a.error).map(([planner, a]) => [planner, a.error]));
-      return { planner: "both", journeys: list, waiting: Object.keys(PLANNERS).filter((planner) => !got[planner]),
+      return { planner: "both", journeys: byTime(list), waiting: Object.keys(PLANNERS).filter((planner) => !got[planner]),
         walkWidened: (got.own || {}).walkWidened || null, ...(Object.keys(missing).length ? { missing } : {}) };
     }
 
@@ -1810,7 +1817,7 @@
       if (own) notes.push(`Our planner did not answer (${own}), so these are from OneMap only.`);
       if (data.walkWidened) notes.push(`Our planner found nothing within ${route.walk} m, so its journeys allow up to ${distanceText(data.walkWidened)} on foot.`);
       if (!data.journeys.length) notes.push("No journeys found. Try a longer walk.");
-      else notes.push(`Quickest first${Number(route.transfer) ? `, counting each change as ${route.transfer} min` : ""}. OneMap goes by timetables and our planner estimates, so the order between them is approximate.`);
+      else notes.push(`Shortest time first. OneMap goes by timetables and our planner estimates, so the order between them is approximate.`);
       if ((data.waiting || []).length) notes.push(`Still waiting for ${data.waiting[0] === "own" ? "our planner" : "OneMap"}…`);
       return notes;
     }
@@ -1818,7 +1825,7 @@
     // savedTime: when these journeys were worked out, if they come from the saved searches
     function showJourneys(data, savedTime, problem) {
       const open = routePicked && routeJourneys[routeOpen];
-      routeJourneys = data.journeys || [];
+      routeJourneys = byTime(data.journeys || []);    // sorted here too, for searches saved in another order
       routeOpen = open ? Math.max(0, routeJourneys.findIndex((j) => sameJourney(j, open))) : 0;
       const notes = problem ? [problem] : [];
       if (savedTime) notes.push(`Saved result from ${savedAt(savedTime)}. Its times, and which services run, are for then and may have changed.`);
@@ -1827,8 +1834,8 @@
         if (onemapMissing && route.planner === "own") notes.push("OneMap planning is not set up on this server, so this is our planner.");
         if (data.walkWidened) notes.push(`Nothing runs within ${route.walk} m, so these allow up to ${distanceText(data.walkWidened)} on foot.`);
         if (!routeJourneys.length) notes.push("No journeys found. Try a longer walk, or the other planner.");
-        else if (route.planner === "own") notes.push("Estimated times, from distances and LTA's bus frequencies.");
-        else notes.push(savedTime ? "Times from OneMap's timetable." : "Times from OneMap's timetable, leaving now.");
+        else if (route.planner === "own") notes.push("Shortest time first. Estimated times, from distances and LTA's bus frequencies.");
+        else notes.push(savedTime ? "Shortest time first, from OneMap's timetable." : "Shortest time first, from OneMap's timetable, leaving now.");
       }
       $("route-status").textContent = notes.join(" ");
       $("route-again").hidden = !savedTime && !incomplete(data);
@@ -1847,6 +1854,19 @@
       if (which === "to" && i === legs.length - 1 && routeEnds.to) return routeEnds.to.name;
       const p = l[which];
       return tidy(p.name) + (p.code && /^\d{5}$/.test(p.code) ? ` (${p.code})` : "");
+    }
+    // Where a journey first boards: its bus stop or station, or null when it is all on foot
+    function firstBoarding(j) {
+      const l = ridesOf(j)[0];
+      if (!l) return null;
+      const { name, code } = l.from;
+      return { mode: l.mode, code: code || "", name: l.mode === "rail" ? tidy(name).replace(/ Station$/i, "") : tidy(name) };
+    }
+    function boardingHtml(j) {
+      const b = firstBoarding(j);
+      if (!b) return "";
+      const place = b.mode === "bus" ? `bus stop ${b.code ? `<b>${esc(b.code)}</b> ` : ""}${esc(b.name)}` : `<b>${esc(b.name)}</b>${b.code ? ` (${esc(b.code)})` : ""}`;
+      return `<div class="boards">Starts at ${place}</div>`;
     }
     function stepHtml(l, i, legs, guess) {
       const to = esc(endName(l, "to", i, legs));
@@ -1867,12 +1887,12 @@
       $("route-results").innerHTML = routeJourneys.map((j, i) => {
         const facts = [j.transfers ? `${j.transfers} change${j.transfers === 1 ? "" : "s"}` : j.legs.some((l) => l.mode !== "walk") ? "No changes" : "Walk all the way",
           j.walk ? `walk ${distanceText(j.walk)}` : "", j.fare ? `$${esc(j.fare)}` : "",
-          j.by && j.startsIn >= 60 ? `set off after ${minutes(j.startsIn)}` : "", j.ourTime ? `our estimate ${minutes(j.ourTime)}` : ""].filter(Boolean).join(" · ");
-        const time = j.by ? `${estimated(j) ? "About " : ""}${minutes(totalTime(j))}` : minutes(j.duration);
+          j.startsIn >= 60 ? `set off after ${minutes(j.startsIn)}` : "", j.ourTime ? `our estimate ${minutes(j.ourTime)}` : ""].filter(Boolean).join(" · ");
+        const time = `${j.by && estimated(j) ? "About " : ""}${minutes(totalTime(j))}`;
         const strip = j.legs.filter((l, k) => l.mode !== "walk" || l.duration >= 60 || k === 0).map(legChip).join('<span class="sep">›</span>');
         return `<div class="journey${i === routeOpen ? " open" : ""}" data-journey="${i}">
           <div class="journey-head"><b>${time}</b><span class="sub">${facts}</span></div>
-          <div class="strip">${strip}</div>${j.by ? `<div class="by">${j.by.length > 1 ? "OneMap and our planner" : PLANNERS[j.by[0]]}</div>` : ""}
+          ${boardingHtml(j)}<div class="strip">${strip}</div>${j.by ? `<div class="by">${j.by.length > 1 ? "OneMap and our planner" : PLANNERS[j.by[0]]}</div>` : ""}
           ${i === routeOpen ? `<ul class="steps">${j.legs.map((l, k) => stepHtml(l, k, j.legs, estimated(j))).join("")}</ul><div class="journey-buttons"><button type="button" class="follow-trip">Follow this journey</button><button type="button" class="show-map">Map</button></div>` : ""}</div>`;
       }).join("");
       if (trip) return;             // the map belongs to the journey being followed
@@ -1974,6 +1994,14 @@
       toggleHistory($("route-history").hidden);
     });
     $("history-list").addEventListener("click", (e) => {
+      const x = e.target.closest("[data-remove]");
+      if (x) {
+        const i = Number(x.dataset.remove);
+        removeSearch(historyShown[i]);
+        // the buttons were drawn again: keep the keyboard where it was
+        const rest = $("history-list").querySelectorAll("[data-remove]");
+        return (rest[Math.min(i, rest.length - 1)] || $("route-history-toggle")).focus({ preventScroll: true });
+      }
       const b = e.target.closest("[data-past], [data-refresh]");
       if (b) openSearch(historyShown[Number(b.dataset.past || b.dataset.refresh)], !!b.dataset.refresh);
     });

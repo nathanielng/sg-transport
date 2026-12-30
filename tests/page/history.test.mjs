@@ -395,6 +395,38 @@ test("refreshing a past search runs it again with its own settings and updates t
   assert.deepEqual(p.history().map((s) => [s.mode, s.journeys[0].duration]), [["rail", 3000], ["both", 1800]]);
 });
 
+const ends = (p) => rows(p).map((r) => rowText(r).split(/\d\d:\d\d/)[0]);
+test("the x on a past search removes that one only, and can empty the list", async () => {
+  const p = await open({ storage: { ...own(), ...history(saved(1), saved(2, { from: place(B), to: place(A) }), saved(3, { mode: "bus" })) } });
+  p.window.eval('showTab("route")');       // a button on a hidden tab can't take the focus
+  await p.click("route-history-toggle");
+  assert.equal(rows(p)[1].querySelector("[data-remove]").getAttribute("aria-label"), "Remove Opp Sch → Orchard Stn");
+  await press(p, rows(p)[1], "[data-remove]");
+  assert.equal(rows(p).length, 2);
+  assert.ok(ends(p).every((text) => text === "Orchard Stn → Opp Sch"));
+  assert.deepEqual(p.history().map((s) => s.mode), ["both", "bus"]);
+  assert.match(p.text("history-note"), /^Removed Opp Sch → Orchard Stn\. 2 saved searches/);
+  assert.equal(p.window.document.activeElement, rows(p)[1].querySelector("[data-remove]"));
+  assert.equal(p.calls.route.length, 0, "it neither opens nor refreshes the search");
+  assert.equal(p.$("route-results").textContent, "");
+  await press(p, rows(p)[0], "[data-remove]");
+  await press(p, rows(p)[0], "[data-remove]");
+  assert.equal(p.window.localStorage.getItem(KEY), null);
+  assert.equal(p.$("history-clear").disabled, true);
+  assert.equal(p.window.document.activeElement, p.$("route-history-toggle"));
+  await p.search();
+  assert.equal(p.calls.route.length, 1, "a removed search is asked afresh");
+});
+
+test("the x removes the search it is beside, even after another tab changed the history", async () => {
+  const [one, two, three] = [saved(1), saved(2, { mode: "bus" }), saved(3, { mode: "rail" })];
+  const p = await open({ storage: { ...own(), ...history(two, three) } });
+  await p.click("route-history-toggle");
+  p.window.localStorage.setItem(KEY, JSON.stringify(history(one, two, three)[KEY]));
+  await press(p, rows(p)[0], "[data-remove]");
+  assert.deepEqual(p.history().map((s) => s.mode), ["both", "rail"]);
+});
+
 test("a saved result opened while another search runs is not replaced by it", async () => {
   let release;
   const p = await open({ storage: { ...own(), ...history(saved(1)) }, route: () => new Promise((r) => (release = () => r(answer(3000)))) });
@@ -477,13 +509,18 @@ test("a bus that would do as well is the same journey; other stops, buses or cha
   assert.deepEqual(cards(p).map((c) => c.by), ["OneMap and our planner", "Our planner", "Our planner"]);
 });
 
-test("the change cost counts for both planners' journeys", async () => {
-  const answers = from({ onemap: list(trip(1500, [ride("bus", "16", A, C), ride("rail", "NS", C, B)])), own: list(trip(1700, [ride("bus", "14", A, B)])) });
-  const p = await open({ storage: both({ transfer: 0 }), route: answers });
-  await p.search();
-  assert.deepEqual(cards(p).map((c) => c.by), ["OneMap", "Our planner"]);
-  await p.set("route-transfer", "10");
-  assert.deepEqual(cards(p).map((c) => c.by), ["Our planner", "OneMap"]);
+test("each planner's journeys, and both together, are listed shortest time first whatever a change costs", async () => {
+  const change = [ride("bus", "16", A, C), ride("rail", "NS", C, B)];
+  const answers = { onemap: list(trip(1900, [ride("rail", "NS", A, B)], { startsIn: 60 }), trip(1500, change, { startsIn: 120 }), trip(1400, [ride("bus", "77", A, B)], { startsIn: 1200 })),
+    own: list(trip(2100, [ride("bus", "14", A, B)]), trip(1700, [ride("bus", "88", A, C), ride("bus", "89", C, B)])) };
+  for (const [planner, times] of [["onemap", ["27 min", "33 min", "43 min"]], ["own", ["28 min", "35 min"]], ["both", ["27 min", "About 28 min", "33 min", "About 35 min", "43 min"]]]) {
+    const p = await open({ storage: own({ planner, transfer: 20 }), route: from(answers) });
+    await p.search();
+    assert.deepEqual(cards(p).map((c) => c.time), times, planner);
+    assert.match(p.text("route-status"), /Shortest time first/);
+    if (planner !== "own") assert.match(cards(p).at(-1).text, /set off after 20 min/);
+    assert.deepEqual(p.history()[0].journeys.map((j) => j.duration + (j.startsIn || 0)).map((s, i, all) => i === 0 || all[i - 1] <= s), times.map(() => true));
+  }
 });
 
 test("the quicker planner's answer shows while the other works, and the journey you opened stays open", async () => {
@@ -543,4 +580,36 @@ test("Both with neither planner answering shows the error, or the saved result",
   await p.click("route-again");
   assert.match(p.text("route-status"), /Could not plan.*Saved result from/);
   assert.equal(cards(p).length, 1);
+});
+
+// ---- where each journey starts
+const starts = (p) => [...p.window.document.querySelectorAll("#route-results .journey")].map((c) => { const el = c.querySelector(".boards"); return el && el.textContent; });
+const walk = (from, to) => ({ ...ride("walk", "", from, to), stops: 0, distance: 200, duration: 160 });
+const HOME = { name: "Home", lat: 1.303, lon: 103.831, code: "" };
+
+test("every journey says the stop or station where you first board, opened or not, walk first or not", async () => {
+  const bishan = { name: "BISHAN MRT STATION", lat: 1.351, lon: 103.848, code: "NS17" };
+  const p = await open({ storage: own({ planner: "onemap" }), route: () => list(
+    trip(1000, [walk(HOME, A), ride("bus", "14", { ...A, name: "ORCHARD STN" }, B)], { transfers: 0 }),
+    trip(1100, [ride("bus", "16", { ...B, name: "<i>Sch</i>" }, A)]),
+    trip(1200, [walk(HOME, bishan), ride("rail", "NS", bishan, C), ride("bus", "14", A, B)], { transfers: 1 }),
+    trip(1300, [ride("bus", "18", { ...A, code: "" }, B)]),
+    trip(1400, [walk(HOME, B)], { transfers: 0 })) });
+  await p.search(HOME, B);
+  const expected = ["Starts at bus stop 09022 Orchard Stn", "Starts at bus stop 83139 <i>Sch</i>", "Starts at Bishan MRT (NS17)", "Starts at bus stop Orchard Stn", null];
+  assert.deepEqual(starts(p), expected);
+  assert.match(cards(p)[4].text, /Walk all the way/);
+  await p.click("route-history-toggle");
+  await press(p, rows(p)[0], ".past");
+  assert.deepEqual(starts(p), expected);
+});
+
+test("searches saved before this, in the planner's own order, open shortest first with their starting stops", async () => {
+  const journeys = [trip(2400, [ride("bus", "14", A, B)]), trip(1800, [ride("bus", "16", B, A), ride("rail", "NS", C, B)])];
+  const p = await open({ storage: { ...own(), ...history(saved(1, { journeys })) } });
+  await p.click("route-history-toggle");
+  assert.match(rowText(rows(p)[0]), /30 min/);
+  await press(p, rows(p)[0], ".past");
+  assert.deepEqual(cards(p).map((c) => c.time), ["30 min", "40 min"]);
+  assert.deepEqual(starts(p), ["Starts at bus stop 83139 Opp Sch", "Starts at bus stop 09022 Orchard Stn"]);
 });
