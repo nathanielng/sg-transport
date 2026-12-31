@@ -1,0 +1,54 @@
+# Publishes the public site (public-site/README.md) to GitHub Pages: on every push to main, and once a week for LTA's bus lists.
+# Needs Settings > Pages > Source set to "GitHub Actions", and three repository secrets for the lists: LTA_API_KEY,
+# ONEMAP_EMAIL and ONEMAP_PASSWORD. They are used by the one step that names them, and never end up in the site.
+name: Public site
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 19 * * 6"        # Sunday 3:17 AM in Singapore
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Make the bus and school lists
+        env:
+          LTA_API_KEY: ${{ secrets.LTA_API_KEY }}
+          ONEMAP_EMAIL: ${{ secrets.ONEMAP_EMAIL }}
+          ONEMAP_PASSWORD: ${{ secrets.ONEMAP_PASSWORD }}
+        run: python3 public-site/data.py --site "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}"
+      - name: Build the site
+        run: python3 public-site/build.py
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
