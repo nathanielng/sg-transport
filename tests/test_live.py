@@ -22,7 +22,7 @@ def real_app():
     key = os.getenv("LTA_API_KEY")
     if not key or key == "your_actual_api_key_here":
         pytest.skip("LTA_API_KEY is not set: live tests against LTA DataMall are skipped")
-    module = load_module(ROOT / "build" / "app.py", "app_live")
+    module = load_module(ROOT / "shared" / "app.py", "app_live")
     module.KEY = key
     CACHE_DIR.mkdir(exist_ok=True)
     module.CACHE = str(CACHE_DIR / "stops.json")

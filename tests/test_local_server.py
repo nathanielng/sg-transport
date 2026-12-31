@@ -32,7 +32,7 @@ def test_load_env_reads_values_and_lets_the_environment_win(server_module, tmp_p
 
 def test_load_app_needs_a_key(server_module, monkeypatch, tmp_path):
     monkeypatch.setattr(server_module, "ROOT", tmp_path)    # no .env here
-    (tmp_path / "build").mkdir()
+    (tmp_path / "shared").mkdir()
     monkeypatch.delenv("LTA_API_KEY", raising=False)
     with pytest.raises(SystemExit, match="LTA_API_KEY"):
         server_module.load_app()
@@ -85,7 +85,7 @@ def test_root_redirects_to_the_page(served):
     assert status == 302 and headers["Location"] == "/bus/index.html"
 
 
-@pytest.mark.parametrize("path", ["/.env", "/bus/../.env", "/build/app.py", "/local_server.py", "/bus/", "/bus/%2e%2e/.env"])
+@pytest.mark.parametrize("path", ["/.env", "/bus/../.env", "/shared/app.py", "/bus-stop-finder.yaml", "/local_server.py", "/bus/", "/bus/%2e%2e/.env"])
 def test_nothing_else_is_served(served, path):
     assert get(served[0] + path)[0] == 404
 

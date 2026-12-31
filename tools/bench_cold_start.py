@@ -7,8 +7,8 @@ Time the first route search a new Lambda answers, with and without the shared co
     python3 tools/bench_cold_start.py --lta 1 --s3 0.1    # slower
 
 A small server on this computer stands in for LTA, S3 and Lambda, waiting the given time before each answer. The bus
-network is made up (tools/synthetic_network.py) and nothing here calls LTA or AWS. Everything else is real: build/datafn.py
-stores the copy, and each search runs build/app.py in a new Python process with nothing in /tmp. Lambda's own start-up
+network is made up (tools/synthetic_network.py) and nothing here calls LTA or AWS. Everything else is real: shared/datafn.py
+stores the copy, and each search runs shared/app.py in a new Python process with nothing in /tmp. Lambda's own start-up
 time, API Gateway and the encryption of real connections come on top, the same with and without the copy.
 """
 import argparse
@@ -35,16 +35,16 @@ SEARCH = {"path": "/route", "queryStringParameters": {"from": "1.3521,103.8198",
 STORE = """
 import sys, types
 sys.modules["cfnresponse"] = types.ModuleType("cfnresponse")
-shared = open("build/app.py").read().split("# ---- end of the part that build.py")[0]
+shared = open("shared/app.py").read().split("# ---- end of the part that build.py")[0]
 code = {}
-exec(open("build/datafn.py").read().replace("# @@SHARED@@", shared), code)
+exec(open("shared/datafn.py").read().replace("# @@SHARED@@", shared), code)
 code["BASE"] = sys.argv[1] + "/lta/"
 code["handler"]({}, None)
 """
 FIRST_SEARCH = """
 import json, os, sys, time
 start = time.perf_counter()
-sys.path.insert(0, "build")
+sys.path.insert(0, "shared")
 import app
 app.BASE = sys.argv[1] + "/lta/"
 app.CACHE, app.ROUTES_CACHE, app.SERVICES_CACHE = (os.path.join(sys.argv[2], n) for n in ("stops", "routes", "services"))

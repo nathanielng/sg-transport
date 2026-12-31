@@ -1,4 +1,4 @@
-"""Pure helpers in build/app.py: parsing, distances, search, timetables."""
+"""Pure helpers in shared/app.py: parsing, distances, search, timetables."""
 from datetime import datetime
 
 import pytest

@@ -9,7 +9,9 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from conftest import ROOT, call, load_module
+from conftest import ROOT, app, call, load_module, planner, synthetic  # noqa: F401  (fixtures shared with tests/)
+
+HERE = ROOT / "school-finder"
 
 HOME = "1.3000,103.8000"
 MORNING = "2027-01-06T06:45"          # a Wednesday
@@ -115,7 +117,7 @@ def test_a_search_asks_for_a_new_school_list_once_a_day_and_does_not_need_it(one
     assert [(i["FunctionName"], i["InvocationType"]) for i in invoked] == [("schools", "Event")]
 
 
-# ---- the school list: build/schoolsfn.py, and tools/update_schools.py around it
+# ---- the school list: schoolsfn.py, and update_schools.py around it
 
 HEADER = ("School Name,Url Address,Address,Postal Code,Telephone No,Email Address,Mrt Desc,Bus Desc,Principal Name,First Vp Name,Type Code,"
           "Nature Code,Session Code,Mainlevel Code,Sap Ind,Autonomous Ind,Gifted Ind,Ip Ind,Mothertongue1 Code,Mothertongue2 Code,Mothertongue3 Code")
@@ -129,7 +131,8 @@ ROWS = [
 
 @pytest.fixture
 def tool(monkeypatch, tmp_path):
-    module = load_module(ROOT / "tools" / "update_schools.py", "update_schools_under_test")
+    monkeypatch.syspath_prepend(HERE)
+    module = load_module(HERE / "update_schools.py", "update_schools_under_test")
     module.made = sys.modules["schoolsfn"]
     monkeypatch.setattr(module.made, "LEAST", 2)
     monkeypatch.setattr(module, "OUT", tmp_path / "schools.json")
@@ -281,15 +284,15 @@ def test_a_failure_keeps_the_old_list_and_a_deployment_still_succeeds(tool, clou
 # ---- what is in the repo
 
 def test_the_figures_prompt_is_the_same_in_the_guide():
-    page = (ROOT / "school-finder.html").read_text()
+    page = (HERE / "school-finder.html").read_text()
     prompt = re.search(r"const FIGURES_PROMPT = `(.*?)`;", page, re.S).group(1)
-    assert prompt.strip() in (ROOT / "docs" / "school-figures.md").read_text()
+    assert prompt.strip() in (HERE / "school-figures.md").read_text()
     assert "MOE" not in prompt
 
 
 def test_train_colours_match_the_bus_page(app):
     lines = json.loads(re.search(r"const NETWORK = (\{.*?\});\n", (ROOT / "bus-index.html").read_text()).group(1))["lines"]
-    page = (ROOT / "school-finder.html").read_text()
+    page = (HERE / "school-finder.html").read_text()
     here = dict(re.findall(r'(\w\w): "(\w{6})"', re.search(r"const LINES = \{(.*?)\}", page).group(1)))
     assert here == {k: v["colour"] for k, v in lines.items()}
 

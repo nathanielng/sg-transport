@@ -5,10 +5,10 @@
 # ///
 """
 Make schools.json, the school finder's list of schools, for local_server.py. On AWS you don't need this: the deployed
-app makes its own list, with the same code (build/schoolsfn.py).
+app makes its own list, with the same code (schoolsfn.py).
 
-    uv run tools/update_schools.py                      # download MOE's lists
-    uv run tools/update_schools.py --folder downloads   # or use CSV files you downloaded from the pages below
+    uv run school-finder/update_schools.py                      # download MOE's lists
+    uv run school-finder/update_schools.py --folder downloads   # or use CSV files you downloaded from the pages below
 
   General information of schools   https://data.gov.sg/datasets/d_688b934f82c1059ed0a6993d2a829089/view
   Co-curricular activities (CCAs)  https://data.gov.sg/datasets/d_9aba12b5527843afb0b2e8e4ed6ac6bd/view
@@ -24,12 +24,11 @@ import os
 import sys
 from pathlib import Path
 
+import schoolsfn
 from dotenv import load_dotenv
 
-ROOT = Path(__file__).resolve().parent.parent
-OUT = ROOT / "schools.json"
-sys.path.insert(0, str(ROOT / "build"))
-import schoolsfn  # noqa: E402
+HERE = Path(__file__).resolve().parent
+OUT = HERE / "schools.json"
 
 
 def from_folder(folder):
@@ -54,7 +53,7 @@ def main():
     parser.add_argument("--all", action="store_true", help="look up every position again")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    load_dotenv(ROOT / ".env")
+    load_dotenv(HERE.parent / ".env")
     before = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() and not args.all else None
     try:
         data = schoolsfn.make_list(from_folder(args.folder) if args.folder else schoolsfn.get_lists(), before, sign_in)

@@ -28,7 +28,7 @@ They only read. Nothing they do changes anything outside.
 
 ## How it fits together
 
-`sg_mcp.py` defines the tools once, for every deployment. They call `transport_core.py`, which the [command line](../CLI.md) uses too, and which calls `build/app.py`, the web app's API code. So there is one planner and one way of finding buses, and all of them give the same answers.
+`sg_mcp.py` defines the tools once, for every deployment. They call `transport_core.py`, which the [command line](../CLI.md) uses too, and which calls `shared/app.py`, the web app's API code. So there is one planner and one way of finding buses, and all of them give the same answers.
 
 After changing a tool, run `python3 mcp-server/agentcore-gateway/tool_schema.py`: AgentCore Gateway needs the list in its template.
 

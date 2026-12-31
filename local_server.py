@@ -2,7 +2,7 @@
 """
 Run the web app on your own computer, without AWS.
 
-Serves bus-index.html and answers /api/* with the same code the Lambda runs (build/app.py).
+Serves bus-index.html and the school finder, and answers /api/* with the same code the Lambda runs (shared/app.py).
 Needs only Python 3. Keys come from the environment or from .env:
 
     LTA_API_KEY       required
@@ -23,9 +23,9 @@ ROOT = Path(__file__).resolve().parent
 # The only files served. Anything else, including .env, is not reachable.
 FILES = {
     "/bus/index.html": (ROOT / "bus-index.html", "text/html; charset=utf-8"),
-    "/bus/apple-touch-icon.png": (ROOT / "build" / "apple-touch-icon.png", "image/png"),
-    "/bus/school-finder.html": (ROOT / "school-finder.html", "text/html; charset=utf-8"),
-    "/bus/schools.json": (ROOT / "schools.json", "application/json"),
+    "/bus/apple-touch-icon.png": (ROOT / "shared" / "apple-touch-icon.png", "image/png"),
+    "/bus/school-finder.html": (ROOT / "school-finder" / "school-finder.html", "text/html; charset=utf-8"),
+    "/bus/schools.json": (ROOT / "school-finder" / "schools.json", "application/json"),
 }
 
 
@@ -48,7 +48,7 @@ def load_app():
     os.environ["BUS_DATA_BUCKET"] = ""       # the shared copy in S3 is for AWS; here the lists are kept in the temp folder
     os.environ["ONEMAP_PARAM_PREFIX"] = "local" if has_onemap else ""
     sys.dont_write_bytecode = True
-    sys.path.insert(0, str(ROOT / "build"))
+    sys.path.insert(0, str(ROOT / "shared"))
     import app
 
     temp = Path(tempfile.gettempdir())
@@ -79,7 +79,7 @@ def make_handler(app):
                 path, content_type = FILES[url.path]
                 if path.exists():
                     self.send(200, content_type, path.read_bytes())
-                else:            # schools.json, until tools/update_schools.py has made it
+                else:            # schools.json, until school-finder/update_schools.py has made it
                     self.send(404, "text/plain", b"not found")
             elif url.path.startswith("/api/"):
                 event = {"path": url.path[4:], "queryStringParameters": dict(urllib.parse.parse_qsl(url.query))}

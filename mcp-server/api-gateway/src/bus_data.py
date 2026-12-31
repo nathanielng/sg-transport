@@ -1,4 +1,4 @@
-"""Copies LTA's bus lists to this stack's S3 bucket, with the web app's code (build/datafn.py)."""
+"""Copies LTA's bus lists to this stack's S3 bucket, with the web app's code (shared/datafn.py)."""
 import logging
 
 import datafn

@@ -1,6 +1,6 @@
 """
 Makes schools.json, the school finder's list of schools. On AWS this file is a Lambda function that writes the list to
-the web bucket. On your own computer tools/update_schools.py uses the same code.
+the web bucket. On your own computer update_schools.py, beside it, uses the same code.
 
 Three lists by MOE on data.gov.sg, and map positions from OneMap for each postal code, all under the Singapore Open Data
 Licence. The five polytechnics are not in MOE's lists and are added here. Staff names are left out.

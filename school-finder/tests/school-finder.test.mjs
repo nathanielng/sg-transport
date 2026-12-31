@@ -1,12 +1,12 @@
 // The school finder: reading imported figures on their own, and the real page in jsdom. All schools and figures are made up.
-// Run through pytest (tests/test_page.py), or: node --test tests/page/*.test.mjs
+// Run through pytest (tests/test_page.py), or: node --test school-finder/tests/*.test.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 
 const { JSDOM, VirtualConsole } = createRequire(process.env.JSDOM_FROM || import.meta.url)("jsdom");
-const HTML = readFileSync(new URL("../../school-finder.html", import.meta.url), "utf8");
+const HTML = readFileSync(new URL("../school-finder.html", import.meta.url), "utf8");
 const code = HTML.slice(HTML.indexOf("// <figures>"), HTML.indexOf("// </figures>"));
 const { readFigures, mergeFigures, schoolKey, FIGURES_PROMPT } = new Function(`${code}; return { readFigures, mergeFigures, schoolKey, FIGURES_PROMPT };`)();
 

@@ -22,8 +22,11 @@ node_modules/
 # hosted MCP server's build output
 .packaged.yaml
 
-# made by tools/update_schools.py; on AWS the app makes its own
-/schools.json
+# made by school-finder/update_schools.py; on AWS the app makes its own
+/school-finder/schools.json
+
+# copied here by build/build.py, for pipelines set up before the shared folder
+/bus-stop-finder.yaml
 
 # school figures copied from MOE: for your own use, not for the repo
 school-figures*.json

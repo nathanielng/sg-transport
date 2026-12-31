@@ -1951,7 +1951,7 @@ Resources:
         ZipFile: |
           """
           Makes schools.json, the school finder's list of schools. On AWS this file is a Lambda function that writes the list to
-          the web bucket. On your own computer tools/update_schools.py uses the same code.
+          the web bucket. On your own computer update_schools.py, beside it, uses the same code.
 
           Three lists by MOE on data.gov.sg, and map positions from OneMap for each postal code, all under the Singapore Open Data
           Licence. The five polytechnics are not in MOE's lists and are added here. Staff names are left out.
@@ -2199,7 +2199,7 @@ Resources:
     Properties:
       ServiceToken: !GetAtt SchoolsFunction.Arn
       ServiceTimeout: 120
-      Version: "549726ed"    # changes with the code, and then the list is made again if it is old or has another format
+      Version: "e978304a"    # changes with the code, and then the list is made again if it is old or has another format
 
   # ---------------------------------------------------------------- CloudFront (only if not supplied)
   OriginAccessControl:

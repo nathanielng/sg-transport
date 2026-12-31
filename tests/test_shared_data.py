@@ -176,7 +176,7 @@ def data(aws, monkeypatch, tmp_path):
     respond.send = lambda e, c, status, data, pid, reason=None: sent.append((status, pid))
     monkeypatch.setitem(sys.modules, "cfnresponse", respond)
     monkeypatch.setenv("BUS_DATA_BUCKET", "the-bucket")
-    code = next(c for c in yaml_lite.zipfile_blocks((ROOT / "bus-stop-finder.yaml").read_text()) if "def refresh" in c)
+    code = next(c for c in yaml_lite.zipfile_blocks((ROOT / "shared" / "bus-stop-finder.yaml").read_text()) if "def refresh" in c)
     (tmp_path / "index.py").write_text(code)
     module = load_module(tmp_path / "index.py", "data_function_under_test")
     module.sent = sent

@@ -29,7 +29,7 @@ import synthetic_network  # noqa: E402
 CACHE_DIR = Path(tempfile.gettempdir()) / "sg-transport-bench"
 
 
-def load_app(path=ROOT / "build" / "app.py", name="app"):
+def load_app(path=ROOT / "shared" / "app.py", name="app"):
     """A fresh copy of the API code. It finds the MRT data in bus-index.html, one folder above the file."""
     os.environ.setdefault("LTA_API_KEY", "")
     sys.dont_write_bytecode = True

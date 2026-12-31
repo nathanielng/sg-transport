@@ -5,7 +5,7 @@ Refresh the MRT/LRT line data inside bus-index.html.
 Source: LTA DataMall "GTFS Schedule (Train)" (https://datamall.lta.gov.sg/), a zip with the planned timetable.
 Only the line colours, station codes, names and positions, and which stations follow which, are kept.
 
-Usage:  python3 build/lines.py <gtfs_schedule.zip>    then  python3 build/build.py
+Usage:  python3 tools/lines.py <gtfs_schedule.zip>    then  python3 shared/build.py
 """
 import csv, io, json, re, sys, zipfile
 from pathlib import Path
