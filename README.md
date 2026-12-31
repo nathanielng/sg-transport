@@ -338,7 +338,7 @@ To rotate the API key:
 
 ## School finder
 
-`school-finder.html` is a separate page, at `/bus/school-finder.html` beside the web app. Type a postal code or address, and it lists the nearest primary schools, secondary schools, JCs (with Millennia Institute) and polytechnics, on a map and with the time to each by bus and train.
+`school-finder.html` is a separate page, at `/bus/school-finder.html` beside the web app. Choose primary, secondary or tertiary (JCs with Millennia Institute, polytechnics, or both) and type a postal code or address. It lists the nearest schools of that type, on a map and with the time to each by bus and train.
 
 - **Travel times** are for leaving at the time and date you set: 6:45 AM next Wednesday unless you change them. They come from OneMap's timetables, or from our own planner (marked ~) when there is no OneMap login. They are kept in the browser for two weeks.
 - **Each school** shows its journey, website, phone, email, type, mother tongue languages, special programmes and CCAs. Eight are shown for each level, and **Show more** adds eight.
@@ -360,7 +360,7 @@ It leaves out principals' and vice-principals' names. The five polytechnics are 
 
 `python3 local_server.py` serves it too, at `http://localhost:8000/bus/school-finder.html`. On AWS it is deployed with the web app, and the stack output `SchoolFinderUrl` has its address. If you use the pipeline, redeploy `pipeline.yaml` once, so that later releases also clear this page from CloudFront's cache.
 
-A new search makes up to 5 requests to the API: one for the address and one for each level (`GET /commutes`). OneMap gets one for each school. Your deployment's limit of 500 requests a day covers both pages.
+A new search makes 2 requests to the API, or 3 for tertiary: one for the address and one for each level shown (`GET /commutes`). OneMap gets one for each school. Your deployment's limit of 500 requests a day covers both pages.
 
 ## Contributing
 

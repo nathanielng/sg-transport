@@ -45,6 +45,13 @@
   .find button { flex: none; }
   #suggest button { display: block; width: 100%; margin-top: 0.35rem; text-align: left; background: var(--chip); color: var(--text); }
   .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.9rem; margin: 0.7rem 0; }
+  .types { display: flex; margin: 0; padding: 0.2rem; border: none; border-radius: 0.6rem; background: var(--toggle-bg); }
+  .types legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .controls .types label { position: relative; flex: 1; }
+  .types input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+  .types span { flex: 1; padding: 0.5rem 1.1rem; border-radius: 0.45rem; text-align: center; font-size: 0.95rem; color: var(--toggle-text); }
+  .types input:checked + span { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+  .types input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
   .levels { display: flex; flex-wrap: wrap; gap: 0.4rem; }
   .levels button { display: flex; align-items: center; gap: 0.35rem; padding: 0.3rem 0.7rem; min-height: 2.4rem; background: var(--toggle-bg); color: var(--toggle-text); font-size: 0.9rem; }
   .levels button[aria-pressed="false"] { opacity: 0.55; }
@@ -54,8 +61,7 @@
   @media (max-width: 480px) {
     header { margin-bottom: 0.5rem; }
     h1 { font-size: 1rem; }
-    .levels { flex-wrap: nowrap; margin: 0 -1rem; padding: 0.15rem 1rem; overflow-x: auto; scrollbar-width: none; max-width: 100vw; }
-    .levels button { flex: none; padding: 0.3rem 0.6rem; }
+    .types, .levels { width: 100%; }
     .controls { gap: 0.5rem; }
     .controls input, .controls select { padding: 0.4rem; }
     .leave { width: 100%; }
@@ -124,7 +130,9 @@
   </form>
   <div id="suggest"></div>
   <div class="controls">
-    <div class="levels" id="levels" role="group" aria-label="Levels to show"></div>
+    <fieldset class="types" id="types"><legend>School type</legend>
+      <label><input type="radio" name="type" value="primary" /><span>Primary</span></label><label><input type="radio" name="type" value="secondary" /><span>Secondary</span></label><label><input type="radio" name="type" value="tertiary" /><span>Tertiary</span></label></fieldset>
+    <div class="levels" id="levels" role="group" aria-label="Tertiary schools to show" hidden></div>
     <label>Sort by <select id="sort"><option value="time">Travel time</option><option value="far">Distance</option><option value="figure">Cut-off or demand</option></select></label>
     <div class="leave"><label>Leave <input id="leave-time" type="time" value="06:45" required aria-label="Leave at" /></label>
       <input id="leave-date" type="date" required aria-label="On this date" /></div>
@@ -169,6 +177,8 @@
   const LEVELS = {
     primary: { name: "Primary", colour: "#b45309", letter: "P" }, secondary: { name: "Secondary", colour: "#1d4ed8", letter: "S" },
     jc: { name: "JC and MI", colour: "#7e22ce", letter: "J" }, polytechnic: { name: "Polytechnic", colour: "#0f766e", letter: "T" } };
+  // What people look for at one time, and the levels in it
+  const TYPES = { primary: ["Primary", ["primary"]], secondary: ["Secondary", ["secondary"]], tertiary: ["Tertiary", ["jc", "polytechnic"]] };
   const LINES = { BP: "6E8270", CC: "F2AD27", DT: "0354A6", EW: "189E4A", NE: "844184", NS: "D62821", PG: "6E8270", SK: "6E8270", TE: "9D5A25" };   // as in bus-index.html
   const EACH = 8;                // schools of each level asked about at a time: one request to the API, and one to OneMap for each
   const WALK = 900;              // m to walk at most, to and from stops
@@ -279,13 +289,16 @@ The text:
   const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; } };
 
   const state = { schools: [], home: null, seq: 0, open: null, showing: {}, times: {}, asking: {}, problems: {}, kinds: {}, course: "",
-    ...{ levels: Object.keys(LEVELS), sort: "time" }, figures: [] };
+    type: "primary", tertiary: ["jc", "polytechnic"], levels: [], sort: "time", figures: [] };
   const settings = load(SETTINGS_KEY, {});
-  if (Array.isArray(settings.levels)) state.levels = settings.levels.filter((l) => LEVELS[l]);
-  if (!state.levels.length) state.levels = Object.keys(LEVELS);
+  if (Object.hasOwn(TYPES, settings.type)) state.type = settings.type;
+  const kept = Array.isArray(settings.tertiary) ? TYPES.tertiary[1].filter((l) => settings.tertiary.includes(l)) : [];
+  if (kept.length) state.tertiary = kept;
+  const setLevels = () => (state.levels = state.type === "tertiary" ? state.tertiary : TYPES[state.type][1]);
+  setLevels();
   if (["time", "far", "figure"].includes(settings.sort)) state.sort = settings.sort;
   if (/^\d\d:\d\d$/.test(settings.leave || "")) $("leave-time").value = settings.leave;
-  const saveSettings = () => store(SETTINGS_KEY, { levels: state.levels, sort: state.sort, leave: $("leave-time").value });
+  const saveSettings = () => store(SETTINGS_KEY, { type: state.type, tertiary: state.tertiary, sort: state.sort, leave: $("leave-time").value });
 
   // A Wednesday, as public holidays often fall on or move to a Monday
   function nextWednesday(from) {
@@ -496,13 +509,15 @@ The text:
       ${list.length < all ? `<button type="button" class="quiet show-more" data-more="${level}">Show ${Math.min(EACH, all - list.length)} more, further away</button>` : ""}</section>`;
   }
   function render() {
-    $("levels").innerHTML = Object.entries(LEVELS).map(([id, l]) => `<button type="button" data-toggle="${id}" aria-pressed="${state.levels.includes(id)}"><span class="dot" style="background:${l.colour}">${l.letter}</span>${l.name}</button>`).join("");
+    document.querySelectorAll("[name=type]").forEach((r) => (r.checked = r.value === state.type));
+    $("levels").hidden = state.type !== "tertiary";
+    $("levels").innerHTML = TYPES.tertiary[1].map((id) => `<button type="button" data-toggle="${id}" aria-pressed="${state.tertiary.includes(id)}"><span class="dot" style="background:${LEVELS[id].colour}">${LEVELS[id].letter}</span>${LEVELS[id].name}</button>`).join("");
     $("found").hidden = !state.home;
     if (!state.home) return;
     // keep the focus, and the caret in the course box, as the list is written afresh
     const at = document.activeElement, box = at && at.closest && at.closest("[data-school], [data-section]");
     const again = box && $("lists").contains(at) && [box.dataset.school ? `[data-school="${box.dataset.school}"][data-level="${box.dataset.level}"] .top` : at.matches("[data-course]") ? "[data-course]" : at.matches("[data-kind]") ? `[data-kind="${at.dataset.kind}"]` : null, at.selectionStart];
-    $("lists").innerHTML = Object.keys(LEVELS).filter((l) => state.levels.includes(l)).map(levelSection).join("") || '<p class="sub">Choose a level above.</p>';
+    $("lists").innerHTML = Object.keys(LEVELS).filter((l) => state.levels.includes(l)).map(levelSection).join("");
     if (again && again[0]) {
       const el = $("lists").querySelector(again[0]);
       if (el) { el.focus({ preventScroll: true }); if (el.matches("[data-course]")) el.setSelectionRange(again[1], again[1]); }
@@ -608,11 +623,21 @@ The text:
   $("levels").addEventListener("click", (e) => {
     const b = e.target.closest("[data-toggle]");
     if (!b) return;
-    const id = b.dataset.toggle;
-    state.levels = state.levels.includes(id) ? state.levels.filter((l) => l !== id) : [...state.levels, id];
+    const id = b.dataset.toggle, others = state.tertiary.filter((l) => l !== id);
+    if (!others.length) return say("Keep at least one of the two on.");
+    state.tertiary = state.tertiary.includes(id) ? others : TYPES.tertiary[1];
+    setLevels();
     saveSettings();
     render();
     $("levels").querySelector(`[data-toggle="${id}"]`).focus();
+    if (state.home) { drawMap(true); askTimes(); }
+  });
+  $("types").addEventListener("change", (e) => {
+    state.type = e.target.value;
+    state.open = null;
+    setLevels();
+    saveSettings();
+    render();
     if (state.home) { drawMap(true); askTimes(); }
   });
   $("sort").value = state.sort;

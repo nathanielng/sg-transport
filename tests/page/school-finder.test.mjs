@@ -71,26 +71,46 @@ async function open({ schools = SCHOOLS, commutes, storage = {}, url = "https://
     asked: () => calls.filter((c) => c.includes("/commutes")),
     names: (level) => [...window.document.querySelectorAll(`[data-section="${level}"] .name`)].map((e) => e.textContent),
     async find(text = "123456") { $("q").value = text; $("find").dispatchEvent(new window.Event("submit", { cancelable: true })); await settle(); },
+    async type(t) { const r = window.document.querySelector(`[name=type][value=${t}]`); r.checked = true; r.dispatchEvent(new window.Event("change", { bubbles: true })); await settle(); },
     async sort(by) { $("sort").value = by; $("sort").dispatchEvent(new window.Event("change")); await settle(); },
     async load(figures) { $("figures-text").value = JSON.stringify({ figures }); $("figures-import").click(); await settle(); } };
   return page;
 }
 
-test("a search shows every level, asks once for each, and sorts by travel time", async () => {
+test("a search shows one school type, asks once for it, and sorts by travel time", async () => {
   const p = await open();
   await p.find();
-  assert.equal(p.asked().length, 4, "one request for each level");
+  assert.equal(p.asked().length, 1);
+  assert.deepEqual(p.all("[data-section]").map((e) => e.dataset.section), ["primary"]);
   assert.deepEqual(p.names("primary"), ["Both Levels School", "Far Primary School", "Near Primary School"], "the made-up times are shorter further away");
   await p.sort("far");
   assert.deepEqual(p.names("primary"), ["Near Primary School", "Far Primary School", "Both Levels School"]);
+  await p.type("tertiary");
+  assert.deepEqual(p.all("[data-section]").map((e) => e.dataset.section), ["jc", "polytechnic"]);
+  assert.equal(p.asked().length, 3, "one more for each of JC and polytechnic");
   assert.equal(p.names("jc")[0], "<b>Example</b> Junior College", "names are shown as text");
   assert.match(p.$("status").textContent, /Schools near Home <1>\. Travel times are by bus and train, leaving/);
   const q = new URLSearchParams(p.asked()[0].split("?")[1]);
   assert.match(q.get("leave"), /^\d{4}-\d\d-\d\dT06:45$/);
   assert.equal(new Date(q.get("leave")).getDay(), 3);
   await p.find();
-  assert.equal(p.asked().length, 4, "the same search uses the times it has");
+  assert.equal(p.asked().length, 3, "the same search uses the times it has");
   assert.deepEqual(p.errors, []);
+});
+
+test("tertiary can be JCs or polytechnics alone, and the choice is remembered", async () => {
+  const p = await open();
+  assert.equal(p.$("levels").hidden, true, "no such choice for the other types");
+  await p.find();
+  await p.type("tertiary");
+  p.window.document.querySelector("[data-toggle=jc]").click();
+  assert.deepEqual(p.all("[data-section]").map((e) => e.dataset.section), ["polytechnic"]);
+  p.window.document.querySelector("[data-toggle=polytechnic]").click();
+  assert.equal(p.all("[data-section]").length, 1, "one stays on");
+  const again = await open({ storage: { schoolSettings: p.window.localStorage.getItem("schoolSettings") } });
+  await again.find();
+  assert.deepEqual(again.all("[data-section]").map((e) => e.dataset.section), ["polytechnic"]);
+  assert.equal(again.window.document.querySelector("[name=type]:checked").value, "tertiary");
 });
 
 test("no 1 km or 2 km verdict is given, and primary schools link to the official check", async () => {
@@ -124,10 +144,11 @@ test("figures are imported, sorted by, kept, exported and cleared, and never sen
   const before = p.calls.length;
   await p.load([psle("BOTH LEVELS SCHOOL", 6, 9), psle("Example Secondary School", 5, 7), psle("Nowhere School", 5, 7)]);
   assert.match(p.$("figures-note").textContent, /Imported 3 figures[\s\S]*Not in the school list, so not shown: Nowhere School/);
+  await p.type("secondary");
   await p.sort("figure");
   assert.deepEqual(p.names("secondary"), ["Example Secondary School", "Both Levels School"]);
   assert.match(p.$("lists").textContent, /PSLE 5 to 7 · PG3, 2026/);
-  assert.equal(p.calls.length, before);
+  assert.equal(p.calls.length, before + 1, "only the secondary travel times were asked for");
   const kept = p.window.localStorage.getItem("schoolFigures");
   const again = await open({ storage: { schoolFigures: kept } });
   assert.match(again.$("figures-count").textContent, /3 figures, 2 schools/);
@@ -150,6 +171,7 @@ test("a polytechnic's cut-offs are found by course", async () => {
   const p = await open();
   await p.find();
   await p.load([{ school: "SP", scale: "ELR2B2-C", year: 2026, group: "Diploma in Examples", low: 5, high: 15 }]);
+  await p.type("tertiary");
   const box = p.window.document.querySelector("[data-course]");
   box.value = "exam";
   box.dispatchEvent(new p.window.Event("input", { bubbles: true }));
@@ -163,7 +185,7 @@ test("without OneMap our own estimates are used and marked; a failure can be tri
   let fail = true;
   const r = await open({ commutes: (q, reply) => (fail ? reply(502, {}) : reply(200, { planner: "onemap", commutes: q.get("to").split(";").map((_, i) => (i ? null : { duration: 600, walk: 0, transfers: 0, legs: [] })) })) });
   await r.find();
-  assert.equal(r.asked().length, 4, "a failed request is not repeated by itself");
+  assert.equal(r.asked().length, 1, "a failed request is not repeated by itself");
   assert.equal(r.names("primary").length, 3, "the schools are still listed");
   fail = false;
   r.all("[data-retry]")[0].click();
