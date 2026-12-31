@@ -24,6 +24,8 @@ ROOT = Path(__file__).resolve().parent
 FILES = {
     "/bus/index.html": (ROOT / "bus-index.html", "text/html; charset=utf-8"),
     "/bus/apple-touch-icon.png": (ROOT / "build" / "apple-touch-icon.png", "image/png"),
+    "/bus/school-finder.html": (ROOT / "school-finder.html", "text/html; charset=utf-8"),
+    "/bus/schools.json": (ROOT / "schools.json", "application/json"),
 }
 
 
@@ -75,7 +77,10 @@ def make_handler(app):
                 self.end_headers()
             elif url.path in FILES:
                 path, content_type = FILES[url.path]
-                self.send(200, content_type, path.read_bytes())
+                if path.exists():
+                    self.send(200, content_type, path.read_bytes())
+                else:            # schools.json, until tools/update_schools.py has made it
+                    self.send(404, "text/plain", b"not found")
             elif url.path.startswith("/api/"):
                 event = {"path": url.path[4:], "queryStringParameters": dict(urllib.parse.parse_qsl(url.query))}
                 result = app.lambda_handler(event, None)
@@ -103,6 +108,7 @@ def main():
     # Listen on this computer only
     server = http.server.ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(app))
     print(f"Singapore Bus & Train: http://localhost:{args.port}  (Ctrl+C to stop)")
+    print(f"School finder:         http://localhost:{args.port}/bus/school-finder.html")
     if not has_onemap:
         print("Postal code and address search and OneMap journey planning are off. Set ONEMAP_EMAIL and ONEMAP_PASSWORD to turn them on.")
     threading.Thread(target=warm_up, args=(app,), daemon=True).start()

@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Singapore School Finder</title>
+<link rel="apple-touch-icon" href="apple-touch-icon.png" />
+<script>
+  (function () {
+    const saved = localStorage.getItem("busStopTheme");       // shared with the bus page
+    if (saved) document.documentElement.setAttribute("data-theme", saved);
+  })();
+</script>
+<style>
+  :root, :root[data-theme="light"] {
+    color-scheme: light;
+    --bg: #ffffff; --text: #1a1a1a; --text-muted: #666; --border: #ddd; --input-border: #ccc; --accent: #2f66b8; --accent-text: #ffffff;
+    --toggle-bg: #e5e5e5; --toggle-text: #333; --danger: #c0392b; --chip: #f3f4f6; --svc: #065f46; --svc-bg: #d1fae5; --soon: #c2410c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { color-scheme: dark; --bg: #16181c; --text: #e8e8e8; --text-muted: #a0a0a0; --border: #333; --input-border: #444; --accent: #7fabee; --accent-text: #10141b;
+      --toggle-bg: #2a2c30; --toggle-text: #ccc; --danger: #e0685a; --chip: #23262c; --svc: #a7f3d0; --svc-bg: #064e3b; --soon: #fdba74; }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #16181c; --text: #e8e8e8; --text-muted: #a0a0a0; --border: #333; --input-border: #444; --accent: #7fabee; --accent-text: #10141b;
+    --toggle-bg: #2a2c30; --toggle-text: #ccc; --danger: #e0685a; --chip: #23262c; --svc: #a7f3d0; --svc-bg: #064e3b; --soon: #fdba74;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { font-family: -apple-system, system-ui, sans-serif; margin: 0 auto; max-width: 1240px; background: var(--bg); color: var(--text);
+    padding: calc(0.7rem + env(safe-area-inset-top)) calc(1rem + env(safe-area-inset-right)) calc(2rem + env(safe-area-inset-bottom)) calc(1rem + env(safe-area-inset-left)); }
+  header { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.7rem; }
+  h1 { flex: 1; margin: 0; font-size: 1.15rem; }
+  h2 { margin: 0; font-size: 1.05rem; }
+  a { color: var(--accent); }
+  button, .button { font: inherit; border-radius: 0.5rem; border: none; background: var(--accent); color: var(--accent-text); cursor: pointer; padding: 0.5rem 0.9rem; min-height: 2.5rem; }
+  button.quiet { background: var(--toggle-bg); color: var(--toggle-text); }
+  button:disabled { opacity: 0.5; cursor: default; }
+  input, select, textarea { font: inherit; font-size: 1rem; padding: 0.5rem; border-radius: 0.5rem; border: 1px solid var(--input-border); background: var(--bg); color: var(--text); max-width: 100%; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .sub { font-size: 0.85rem; color: var(--text-muted); }
+  .find { display: flex; gap: 0.5rem; }
+  .find input { flex: 1; min-width: 0; padding: 0.65rem; }
+  .find button { flex: none; }
+  #suggest button { display: block; width: 100%; margin-top: 0.35rem; text-align: left; background: var(--chip); color: var(--text); }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.9rem; margin: 0.7rem 0; }
+  .types { display: flex; margin: 0; padding: 0.2rem; border: none; border-radius: 0.6rem; background: var(--toggle-bg); }
+  .types legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .controls .types label { position: relative; flex: 1; }
+  .types input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+  .types span { flex: 1; padding: 0.5rem 1.1rem; border-radius: 0.45rem; text-align: center; font-size: 0.95rem; color: var(--toggle-text); }
+  .types input:checked + span { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+  .types input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .levels { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+  .levels button { display: flex; align-items: center; gap: 0.35rem; padding: 0.3rem 0.7rem; min-height: 2.4rem; background: var(--toggle-bg); color: var(--toggle-text); font-size: 0.9rem; }
+  .levels button[aria-pressed="false"] { opacity: 0.55; }
+  .dot { flex: none; display: inline-grid; place-items: center; width: 1.35rem; height: 1.35rem; border-radius: 50%; color: #fff; font-size: 0.75rem; font-weight: 700; }
+  .controls label { display: flex; align-items: center; gap: 0.4rem; font-size: 0.9rem; }
+  .leave { display: flex; align-items: center; gap: 0.4rem; }
+  @media (max-width: 480px) {
+    header { margin-bottom: 0.5rem; }
+    h1 { font-size: 1rem; }
+    .types, .levels { width: 100%; }
+    .controls { gap: 0.5rem; }
+    .controls input, .controls select { padding: 0.4rem; }
+    .leave { width: 100%; }
+    .leave input { min-width: 0; }
+  }
+  #status { margin: 0.5rem 0; }
+  #status:empty { display: none; }
+  #map { height: 38vh; min-height: 13rem; border-radius: 0.6rem; background: var(--chip); isolation: isolate; }
+  .pin { background: none; border: none; }
+  .pin span { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; border: 2px solid #fff; color: #fff; font: 700 11px/1 system-ui, sans-serif; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+  .pin.open span { outline: 3px solid var(--accent); }
+  .home { width: 16px; height: 16px; border-radius: 50%; background: #111; border: 3px solid #fff; box-shadow: 0 0 0 2px #111; }
+  section.level { margin-top: 1.1rem; }
+  .level-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.7rem; }
+  .level-head label { font-size: 0.85rem; display: flex; align-items: center; gap: 0.35rem; }
+  .level-head select, .level-head input { font-size: 0.9rem; padding: 0.35rem; }
+  .level-note { margin-top: 0.25rem; }
+  ul { list-style: none; margin: 0.4rem 0; padding: 0; }
+  .school { border: 1px solid var(--border); border-radius: 0.6rem; margin-top: 0.5rem; }
+  .school.open { border-color: var(--accent); }
+  .top { display: grid; grid-template-columns: 1fr auto; gap: 0.15rem 0.7rem; width: 100%; padding: 0.6rem 0.75rem; text-align: left; background: none; color: var(--text); }
+  .top .name { font-weight: 600; overflow-wrap: anywhere; }
+  .top .time { font-weight: 700; white-space: nowrap; text-align: right; }
+  .top .away { text-align: right; white-space: nowrap; }
+  .figure { font-size: 0.85rem; font-weight: 600; color: var(--svc); }
+  .strip { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; font-size: 0.8rem; color: var(--text-muted); }
+  .chip { padding: 0.05rem 0.4rem; border-radius: 0.3rem; font-weight: 700; background: var(--svc-bg); color: var(--svc); white-space: nowrap; }
+  .chip.rail { color: #fff; }
+  .more { padding: 0 0.75rem 0.75rem; font-size: 0.92rem; overflow-wrap: anywhere; }
+  .more h3 { margin: 0.8rem 0 0.2rem; font-size: 0.85rem; color: var(--text-muted); }
+  .more ol { margin: 0; padding-left: 1.2rem; }
+  .more dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 0.8rem; margin: 0.4rem 0 0; }
+  .more dt { color: var(--text-muted); }
+  .more dd { margin: 0; }
+  .links { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; }
+  .links a { padding: 0.3rem 0; font-weight: 600; }
+  .show-more { font-size: 0.9rem; }
+  details.panel { margin-top: 1.1rem; padding: 0.7rem 0.85rem; border: 1px solid var(--border); border-radius: 0.6rem; }
+  details.panel > summary { cursor: pointer; font-weight: 600; }
+  details.panel li, details.panel p { line-height: 1.45; }
+  details.panel ol { padding-left: 1.2rem; }
+  details.panel textarea { width: 100%; min-height: 8rem; font: 0.8rem/1.4 ui-monospace, monospace; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.5rem 0; }
+  #figures-note { white-space: pre-line; }
+  #figures-note.bad { color: var(--danger); }
+  footer { margin-top: 1.5rem; }
+  @media (min-width: 900px) {
+    #found { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 1.2rem; align-items: start; }
+    #map { position: sticky; top: 1rem; grid-column: 2; grid-row: 1; height: calc(100vh - 2rem); }
+    #lists { grid-column: 1; grid-row: 1; }
+    #lists > section:first-child { margin-top: 0; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>SG School Finder</h1>
+  <a href="index.html">Bus &amp; Train</a>
+  <button id="theme" class="quiet" type="button" aria-label="Toggle theme">◐</button>
+</header>
+<main>
+  <form class="find" id="find">
+    <input id="q" type="search" placeholder="Postal code or address" aria-label="Your postal code or address" autocomplete="off" enterkeyhint="search" />
+    <button type="submit">Find schools</button>
+    <button type="button" id="here" class="quiet" title="Use my location" aria-label="Use my location">◎</button>
+  </form>
+  <div id="suggest"></div>
+  <div class="controls">
+    <fieldset class="types" id="types"><legend>School type</legend>
+      <label><input type="radio" name="type" value="primary" /><span>Primary</span></label><label><input type="radio" name="type" value="secondary" /><span>Secondary</span></label><label><input type="radio" name="type" value="tertiary" /><span>Tertiary</span></label></fieldset>
+    <div class="levels" id="levels" role="group" aria-label="Tertiary schools to show" hidden></div>
+    <label>Getting there <select id="by"><option value="transit">Bus and train</option><option value="drive">Drive</option></select></label>
+    <label>Sort by <select id="sort"><option value="time">Travel time</option><option value="far">Distance</option><option value="figure">Cut-off or demand</option></select></label>
+    <div class="leave" id="leave"><label>Leave <input id="leave-time" type="time" value="06:45" required aria-label="Leave at" /></label>
+      <input id="leave-date" type="date" required aria-label="On this date" /></div>
+  </div>
+  <div id="status" class="sub" role="status"></div>
+  <div id="found" hidden>
+    <div id="map" aria-label="Map of the schools found"></div>
+    <div id="lists"></div>
+  </div>
+
+  <details class="panel" id="figures">
+    <summary>Cut-offs and Primary 1 demand <span id="figures-count" class="sub"></span></summary>
+    <p>This app comes without MOE's cut-offs. You copy the ones you want from MOE's pages, have an AI turn them into the app's format, and import them here. They stay in this browser and are not sent anywhere by this page.</p>
+    <ol>
+      <li>Open MOE's page and copy the text with the figures. You can copy several schools into one chat.
+        <ul>
+          <li><b>Secondary schools and JCs:</b> <a href="https://www.moe.gov.sg/schoolfinder" target="_blank" rel="noopener">SchoolFinder</a>, on each school's page</li>
+          <li><b>Polytechnic courses:</b> <a href="https://www.moe.gov.sg/coursefinder" target="_blank" rel="noopener">CourseFinder</a>, on each course's page</li>
+          <li><b>Primary schools:</b> <a href="https://www.moe.gov.sg/primary/p1-registration/past-vacancies-and-balloting-data" target="_blank" rel="noopener">past vacancies and balloting data</a></li>
+        </ul></li>
+      <li>Give any AI assistant this prompt, with what you copied under it. <button id="copy-prompt" class="quiet" type="button">Copy the prompt</button>
+        <details><summary>See the prompt</summary><textarea id="prompt" readonly aria-label="Prompt for an AI assistant"></textarea></details></li>
+      <li>Paste its answer here, or choose a file, and import it. Then check a few figures against MOE's page, as an AI can misread them.
+        <textarea id="figures-text" aria-label="Figures as JSON" placeholder='{"format": "sg-school-figures", …}'></textarea></li>
+    </ol>
+    <div class="buttons">
+      <button id="figures-import" type="button">Import</button>
+      <button id="figures-choose" class="quiet" type="button">Choose a file</button>
+      <input id="figures-file" type="file" accept=".json,application/json,text/plain" hidden />
+      <button id="figures-export" class="quiet" type="button">Export</button>
+      <button id="figures-clear" class="quiet" type="button">Clear</button>
+    </div>
+    <div id="figures-note" class="sub" role="status"></div>
+    <p class="sub">Export keeps a copy, and moves your figures to another phone or computer. Browsers can clear a page's storage, Safari after a week without a visit. Importing again adds to what is here, and replaces a figure for the same school, year and group.</p>
+  </details>
+  <footer class="sub" id="credits"></footer>
+</main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const LEVELS = {
+    primary: { name: "Primary", colour: "#b45309", letter: "P" }, secondary: { name: "Secondary", colour: "#1d4ed8", letter: "S" },
+    jc: { name: "JC and MI", colour: "#7e22ce", letter: "J" }, polytechnic: { name: "Polytechnic", colour: "#0f766e", letter: "T" } };
+  // What people look for at one time, and the levels in it
+  const TYPES = { primary: ["Primary", ["primary"]], secondary: ["Secondary", ["secondary"]], tertiary: ["Tertiary", ["jc", "polytechnic"]] };
+  const LINES = { BP: "6E8270", CC: "F2AD27", DT: "0354A6", EW: "189E4A", NE: "844184", NS: "D62821", PG: "6E8270", SK: "6E8270", TE: "9D5A25" };   // as in bus-index.html
+  const EACH = 8;                // schools of each level asked about at a time: one request to the API, and one to OneMap for each
+  const WALK = 900;              // m to walk at most, to and from stops
+  const TIMES_KEY = "schoolTimes", FIGURES_KEY = "schoolFigures", SETTINGS_KEY = "schoolSettings";
+  const TIMES_DAYS = 14, TIMES_MAX = 600;
+
+  // <figures>
+  // Cut-offs and P1 demand that the user imports. Nothing here touches the page, so that it can be tested alone.
+  // scale: the scoring, which decides what can be compared. Its level, and the lowest and highest score that make sense.
+  const SCALES = {
+    "PSLE": { level: "secondary", from: 4, to: 32 },
+    "L1R5": { level: "jc", from: -10, to: 54 }, "L1R4": { level: "jc", from: -10, to: 45 },
+    "ELR2B2-A": { level: "polytechnic", from: -5, to: 45 }, "ELR2B2-B": { level: "polytechnic", from: -5, to: 45 },
+    "ELR2B2-C": { level: "polytechnic", from: -5, to: 45 }, "ELR2B2-D": { level: "polytechnic", from: -5, to: 45 },
+    "P1": { level: "primary" } };
+  const FIGURES_MAX = 6000;
+  const POLYS = { sp: "singaporepolytechnic", np: "ngeeannpolytechnic", tp: "temasekpolytechnic", nyp: "nanyangpolytechnic", rp: "republicpolytechnic" };
+  // "St. Hilda's Secondary School" and "ST HILDA'S SECONDARY SCHOOL" are the same school
+  function schoolKey(name) {
+    const key = String(name).toLowerCase().replace(/&/g, "and").replace(/\bsaint\b/g, "st").replace(/\((primary|secondary)( section)?\)\s*$/, "").replace(/[^a-z0-9]/g, "");
+    return POLYS[key] || key;
+  }
+  const figureId = (f) => [schoolKey(f.school), f.scale, f.year, f.group.toLowerCase(), f.affiliated ? "affiliated" : ""].join("|");
+
+  // The figures in some text, checked. Throws an Error that says what is wrong with which entry; nothing is half-imported.
+  function readFigures(text, thisYear) {
+    const body = String(text).replace(/^[\s\S]*?```(?:json)?\s*\n([\s\S]*?)```[\s\S]*$/i, "$1").trim();      // an AI often wraps its answer
+    if (!body) throw new Error("There is nothing to import. Paste the AI's answer first.");
+    let data;
+    try { data = JSON.parse(body); } catch (e) { throw new Error(`This is not valid JSON, so nothing was imported. Ask the AI for the JSON alone. (${e.message})`); }
+    const list = Array.isArray(data) ? data : data && data.figures;
+    if (!Array.isArray(list)) throw new Error('There is no "figures" list in this JSON, so nothing was imported.');
+    if (!list.length) throw new Error("The figures list is empty, so nothing was imported.");
+    if (list.length > FIGURES_MAX) throw new Error(`That is ${list.length} figures. The most at a time is ${FIGURES_MAX}.`);
+    const wrong = [];
+    const good = list.map((f, i) => {
+      const bad = (why) => { wrong.push(`Entry ${i + 1}${f && typeof f.school === "string" ? ` (${f.school.slice(0, 60)})` : ""}: ${why}`); return null; };
+      if (!f || typeof f !== "object" || Array.isArray(f)) return bad("is not an object");
+      if (typeof f.school !== "string" || !schoolKey(f.school)) return bad("has no school name");
+      const scale = Object.hasOwn(SCALES, f.scale) ? SCALES[f.scale] : null;
+      if (!scale) return bad(`scale must be one of ${Object.keys(SCALES).join(", ")}`);
+      if (!Number.isInteger(f.year) || f.year < 2000 || f.year > thisYear + 1) return bad("year must be a year like 2026");
+      if (typeof f.group !== "string" || !f.group.trim() || f.group.length > 120) return bad("group must say which posting group, stream, course or phase");
+      const out = { school: f.school.trim().slice(0, 120), scale: f.scale, year: f.year, group: f.group.trim() };
+      if (f.scale === "P1") {
+        if (!Number.isInteger(f.places) || !Number.isInteger(f.applicants) || f.places < 0 || f.applicants < 0) return bad("places and applicants must be whole numbers");
+        if (f.ballot != null && typeof f.ballot !== "boolean") return bad("ballot must be true or false");
+        return { ...out, places: f.places, applicants: f.applicants, ...(f.ballot == null ? {} : { ballot: f.ballot }) };
+      }
+      if (!Number.isInteger(f.low) || !Number.isInteger(f.high)) return bad("low and high must be whole numbers");
+      if (f.low > f.high) return bad("low is more than high");
+      if (f.low < scale.from || f.high > scale.to) return bad(`${f.low} to ${f.high} is not possible for ${f.scale}`);
+      if (f.affiliated != null && typeof f.affiliated !== "boolean") return bad("affiliated must be true or false");
+      return { ...out, low: f.low, high: f.high, ...(f.affiliated ? { affiliated: true } : {}) };
+    });
+    if (wrong.length) throw new Error(`Nothing was imported, as ${wrong.length} of ${list.length} entries need fixing:\n${wrong.slice(0, 8).join("\n")}${wrong.length > 8 ? `\nand ${wrong.length - 8} more` : ""}`);
+    return good;
+  }
+  function mergeFigures(before, added) {
+    const all = new Map(before.map((f) => [figureId(f), f]));
+    added.forEach((f) => all.set(figureId(f), f));
+    return [...all.values()];
+  }
+  // What a list can be compared by: figures with the same scoring, year and group
+  const kindOf = (f) => [f.scale, f.year, f.group.toUpperCase(), f.affiliated ? "affiliated" : ""].join("|");
+  const kindName = (f) => `${f.scale === "P1" || f.scale === "PSLE" ? "" : `${f.scale}, `}${f.group}${f.affiliated ? " (affiliated)" : ""}, ${f.year}`;
+  // Smaller is harder to get into. The cut-off is the last student admitted: the highest score.
+  const rankOf = (f) => (f.scale === "P1" ? -f.applicants / Math.max(f.places, 0.5) : f.high);
+  function figureText(f) {
+    if (f.scale === "P1") {
+      return `Phase ${f.group.replace(/^phase\s*/i, "")}, ${f.year}: ${f.applicants} applicant${f.applicants === 1 ? "" : "s"} for ${f.places} place${f.places === 1 ? "" : "s"}${f.ballot == null ? "" : f.ballot ? ", ballot held" : ", no ballot"}`;
+    }
+    return `${f.scale} ${f.low === f.high ? f.low : `${f.low} to ${f.high}`} · ${f.group}${f.affiliated ? ", affiliated" : ""}, ${f.year}`;
+  }
+  const FIGURES_PROMPT = `Turn the text at the end into JSON for my school finder. Answer with the JSON alone.
+
+Rules:
+- Use only figures that are in the text I paste. Never fill in or guess one from memory. Leave out anything missing or unclear.
+- Copy school names in full, as written, such as "Example Secondary School". For a course, "school" is the polytechnic.
+- "year" is the year that the text gives for the figure. If the text gives no year, ask me for it instead of guessing.
+- Make one entry for each school, year and group. If a range is a single number, use it for both low and high.
+- Keep numbers as they are. Do not convert between scoring types.
+
+Fields of an entry:
+- Secondary school: "scale" is "PSLE", "group" is "PG1", "PG2", "PG3" or "IP", and "low" and "high" are the PSLE score range. Add "affiliated": true for a range that is for affiliated students.
+- Junior college or Millennia Institute: "scale" is "L1R5" or "L1R4", as the text says, "group" is the course, such as "Arts" or "Science", and "low" and "high" are the net aggregate range.
+- Polytechnic course: "scale" is "ELR2B2-A", "ELR2B2-B", "ELR2B2-C" or "ELR2B2-D", as the text says, "group" is the course name, and "low" and "high" are the net aggregate range.
+- Primary school: "scale" is "P1", "group" is the phase, such as "2B" or "2C", and "places" and "applicants" are its vacancies and applicants. Add "ballot": true or false only if the text says so.
+
+Format (the schools and numbers here are made up):
+{
+  "format": "sg-school-figures",
+  "version": 1,
+  "figures": [
+    {"school": "Example Secondary School", "scale": "PSLE", "year": 2001, "group": "PG3", "low": 11, "high": 22},
+    {"school": "Example Junior College", "scale": "L1R5", "year": 2001, "group": "Science", "low": 11, "high": 22},
+    {"school": "Example Polytechnic", "scale": "ELR2B2-C", "year": 2001, "group": "Diploma in Examples", "low": 11, "high": 22},
+    {"school": "Example Primary School", "scale": "P1", "year": 2001, "group": "2C", "places": 11, "applicants": 22, "ballot": true}
+  ]
+}
+
+The text:
+`;
+  // </figures>
+
+  // ---- storage. Private browsing or a full disk must not stop the page.
+  const load = (key, other) => { try { return JSON.parse(localStorage.getItem(key)) || other; } catch { return other; } };
+  const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; } };
+
+  const state = { schools: [], home: null, seq: 0, open: null, showing: {}, times: {}, asking: {}, problems: {}, kinds: {}, course: "",
+    type: "primary", tertiary: ["jc", "polytechnic"], levels: [], by: "transit", sort: "time", figures: [] };
+  const settings = load(SETTINGS_KEY, {});
+  if (Object.hasOwn(TYPES, settings.type)) state.type = settings.type;
+  const kept = Array.isArray(settings.tertiary) ? TYPES.tertiary[1].filter((l) => settings.tertiary.includes(l)) : [];
+  if (kept.length) state.tertiary = kept;
+  const setLevels = () => (state.levels = state.type === "tertiary" ? state.tertiary : TYPES[state.type][1]);
+  setLevels();
+  if (settings.by === "drive") state.by = "drive";
+  if (["time", "far", "figure"].includes(settings.sort)) state.sort = settings.sort;
+  if (/^\d\d:\d\d$/.test(settings.leave || "")) $("leave-time").value = settings.leave;
+  const saveSettings = () => store(SETTINGS_KEY, { type: state.type, tertiary: state.tertiary, by: state.by, sort: state.sort, leave: $("leave-time").value });
+
+  // A Wednesday, as public holidays often fall on or move to a Monday
+  function nextWednesday(from) {
+    const d = new Date(from.getFullYear(), from.getMonth(), from.getDate());
+    d.setDate(d.getDate() + ((3 - d.getDay() + 7) % 7 || 7));
+    return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
+  }
+  $("leave-date").value = nextWednesday(new Date());
+  const leaving = () => `${$("leave-date").value}T${$("leave-time").value.slice(0, 5)}`;
+
+  function metres(a, b) {
+    const r = Math.PI / 180;
+    const h = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lon - a.lon) * r / 2) ** 2;
+    return 12742000 * Math.asin(Math.sqrt(h));
+  }
+  const awayText = (m) => (m < 1000 ? `about ${Math.max(50, Math.round(m / 50) * 50)} m` : `about ${(m / 1000).toFixed(1)} km`);
+  const minutes = (s) => `${Math.max(1, Math.round(s / 60))} min`;
+  async function api(path) {
+    const res = await fetch(`/api${path}`);
+    if (!res.ok) throw Object.assign(new Error(res.status === 429 ? "too many requests for now" : `error ${res.status}`), { status: res.status });
+    return res.json();
+  }
+  const say = (text) => ($("status").textContent = text);
+
+  // ---- choosing a place
+  let places = [];
+  async function findPlaces() {
+    const q = $("q").value.trim(), seq = ++state.seq;
+    $("suggest").innerHTML = "";
+    if (q.length < 3) return say("Type a postal code or an address.");
+    if (/^\d+$/.test(q) && q.length !== 6) return say("A postal code has six digits.");
+    say("Looking for that address…");
+    try {
+      const found = (await api(`/places?q=${encodeURIComponent(q)}`)).places;
+      if (seq !== state.seq) return;
+      if (!found.length) return say("No such place found. Try the postal code.");
+      if (found.length === 1) return goTo(found[0]);
+      places = found;
+      say("Which one?");
+      $("suggest").innerHTML = found.map((p, i) => `<button type="button" data-place="${i}"><b>${esc(p.Name)}</b><div class="sub">${esc(p.Address)}</div></button>`).join("");
+    } catch (e) {
+      if (seq === state.seq) say(e.status === 503 ? "Address search needs a OneMap login: see Place search in the README. You can use your location (◎) instead." : `Address search failed: ${e.message}. Try again.`);
+    }
+  }
+  const goTo = (p) => { $("suggest").innerHTML = ""; $("q").value = p.Name; setHome({ name: p.Name, lat: p.Latitude, lon: p.Longitude }); };
+  function useLocation() {
+    if (!navigator.geolocation) return say("This browser gives no location. Type a postal code instead.");
+    const seq = ++state.seq;
+    $("suggest").innerHTML = "";
+    say("Finding you…");
+    navigator.geolocation.getCurrentPosition(
+      (p) => { if (seq === state.seq) setHome({ name: "your location", lat: p.coords.latitude, lon: p.coords.longitude }); },
+      () => { if (seq === state.seq) say("Your location isn't available. Type a postal code instead."); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+  }
+  function setHome(home) {
+    if (!state.schools.length) return say("");
+    state.home = home;
+    state.open = null;
+    state.showing = {};
+    state.schools.forEach((s) => (s.away = metres(home, s)));
+    restart(true);
+  }
+
+  // ---- travel times. Each is kept in the browser for two weeks, as the same trip at the same time seldom changes.
+  const spot = (p) => `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`;
+  const timeKey = (s) => `${spot(state.home)}|${spot(s)}|${state.by === "drive" ? "drive" : leaving()}`;      // driving times are for no time of day
+  const nearest = (level) => state.schools.filter((s) => s.levels.includes(level)).sort((a, b) => a.away - b.away).slice(0, state.showing[level] || EACH);
+  function keepTimes() {
+    const recent = Object.entries(state.times).filter(([, t]) => Date.now() - t.at < TIMES_DAYS * 86400000).sort((a, b) => b[1].at - a[1].at).slice(0, TIMES_MAX);
+    state.times = Object.fromEntries(recent);
+    store(TIMES_KEY, state.times);
+  }
+  function restart(fit) {
+    state.run = (state.run || 0) + 1;
+    state.asking = {};
+    state.problems = {};
+    render();
+    drawMap(fit);
+    askTimes();
+  }
+  async function askTimes() {
+    const run = state.run, home = state.home, leave = leaving(), drive = state.by === "drive";
+    if (!home || (!drive && !/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(leave))) return;
+    const missing = (level) => (state.levels.includes(level) ? nearest(level).filter((s) => !state.times[timeKey(s)]).slice(0, 16) : []);     // the API takes 16 at a time
+    for (const level of Object.keys(LEVELS)) {
+      if (state.asking[level]) continue;
+      delete state.problems[level];
+      // round again if "Show more" was tapped meanwhile
+      for (let some = missing(level); some.length && !state.problems[level]; some = missing(level)) {
+        state.asking[level] = true;
+        render();
+        const ask = (planner) => api(`/commutes?${new URLSearchParams({ from: spot(home), to: some.map(spot).join(";"), ...(drive ? { by: "drive" } : { leave, walk: WALK, planner }) })}`);
+        try {
+          let got;
+          try { got = await ask("onemap"); } catch (e) { if (e.status !== 503 || drive) throw e; got = await ask("own"); }
+          if (run !== state.run) return;
+          got.commutes.forEach((c, k) => {
+            if (c && c.failed) state.problems[level] = "Some travel times didn't come through.";
+            else state.times[timeKey(some[k])] = { at: Date.now(), by: got.planner, trip: c };
+          });
+          keepTimes();
+        } catch (e) {
+          if (run !== state.run) return;
+          state.problems[level] = drive && e.status === 503 ? "Driving times need a OneMap login: see Place search in the README." : `Travel times didn't come through (${e.message}).`;
+        }
+        state.asking[level] = false;
+        render();
+        drawMap();
+      }
+    }
+  }
+
+  // ---- figures
+  let byName = new Map();
+  function indexFigures() {
+    byName = new Map();
+    state.figures.forEach((f) => { const k = schoolKey(f.school); byName.set(k, [...(byName.get(k) || []), f]); });
+    const schools = new Set(state.schools.map((s) => schoolKey(s.name)));
+    const known = [...byName.keys()].filter((k) => schools.has(k)).length;
+    $("figures-count").textContent = state.figures.length ? `(${state.figures.length} figures, ${known} school${known === 1 ? "" : "s"})` : "(none added yet)";
+    $("figures-export").disabled = $("figures-clear").disabled = !state.figures.length;
+  }
+  const figuresOf = (s, level) => (byName.get(schoolKey(s.name)) || []).filter((f) => !level || SCALES[f.scale].level === level);
+  // The kinds of figure there are for a level, newest first. A polytechnic has one for every course, so there you type the course.
+  function kindsFor(level) {
+    const kinds = new Map();
+    state.schools.filter((s) => s.levels.includes(level)).forEach((s) => figuresOf(s, level).forEach((f) => kinds.set(kindOf(f), f)));
+    return [...kinds].sort(([, a], [, b]) => b.year - a.year || kindName(b).localeCompare(kindName(a)));
+  }
+  function shownFigures(s, level) {
+    if (level === "polytechnic") {
+      const q = state.course.trim().toLowerCase();
+      return q ? figuresOf(s, level).filter((f) => f.group.toLowerCase().includes(q)).sort((a, b) => b.year - a.year || rankOf(a) - rankOf(b)).slice(0, 3) : [];
+    }
+    return figuresOf(s, level).filter((f) => kindOf(f) === state.kinds[level]);
+  }
+
+  // ---- the lists
+  const safeUrl = (u) => (/^https?:\/\//i.test(u || "") ? u : "");
+  const link = (url, text) => `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(text)}</a>`;
+  const legName = (l) => [l.route, ...(l.also || [])].join(" or ");
+  function legChip(l) {
+    if (l.mode === "walk") return `<span>walk ${Math.max(1, Math.round(l.duration / 60))}</span>`;
+    return l.mode === "rail" ? `<span class="chip rail" style="background:#${LINES[l.route] || "64748b"}">${esc(l.route)}</span>` : `<span class="chip">${esc(l.route)}${l.also && l.also.length ? "+" : ""}</span>`;
+  }
+  const stopName = (p) => p.name + (/^\d{5}$/.test(p.code || "") ? ` (${p.code})` : "");
+  function legText(l, i, legs) {
+    const to = i === legs.length - 1 ? "the school" : stopName(l.to);
+    if (l.mode === "walk") return `Walk ${Math.round(l.distance / 10) * 10} m to ${to} (${minutes(l.duration)})`;
+    return `${l.mode === "rail" ? `${legName(l)} line` : `Bus ${legName(l)}`} from ${stopName(l.from)} to ${to} (${l.stops} stop${l.stops === 1 ? "" : "s"}, ${minutes(l.duration)})`;
+  }
+  const roadText = (trip) => `${(trip.distance / 1000).toFixed(1)} km by road`;
+  const DRIVE_NOTE = "OneMap's estimate, not for any time of day. Allow more for morning traffic and for stopping.";
+  const trafficUrl = (s) => `https://www.google.com/maps/dir/?${new URLSearchParams({ api: 1, origin: spot(state.home), destination: spot(s), travelmode: "driving" })}`;
+  const row = (name, html) => (html ? `<dt>${name}</dt><dd>${html}</dd>` : "");
+  function detail(s, t) {
+    const trip = t && t.trip, figures = figuresOf(s);
+    const moe = s.levels.includes("polytechnic") ? link("https://www.moe.gov.sg/coursefinder", "MOE CourseFinder") : link("https://www.moe.gov.sg/schoolfinder", "MOE SchoolFinder");
+    return `<div class="more">
+      <div class="links">${safeUrl(s.url) ? link(s.url, "School website") : ""}${moe}${s.levels.includes("primary") ? link("https://www.onemap.gov.sg/school", "Official P1 distance check (OneMap)") : ""}</div>
+      ${state.by === "drive" ? `<h3>Driving there</h3>${trip ? `<div>${minutes(trip.duration)}, ${roadText(trip)}</div>` : ""}<div class="sub">${DRIVE_NOTE}</div><div class="links">${link(trafficUrl(s), "Traffic now on Google Maps")}</div>` : trip ? `<h3>Getting there, ${esc(leavingText())}</h3><ol>${trip.legs.map((l, i) => `<li>${esc(legText(l, i, trip.legs))}</li>`).join("")}</ol>
+        <div class="sub">${t.by === "own" ? "Our estimate, from bus frequencies and distances." : "From OneMap's timetables."} Includes waiting.</div>` : ""}
+      ${figures.length ? `<h3>Your imported figures</h3><ul>${figures.sort((a, b) => b.year - a.year || kindName(a).localeCompare(kindName(b))).slice(0, 60).map((f) => `<li>${esc(figureText(f))}</li>`).join("")}</ul>${figures.length > 60 ? `<div class="sub">and ${figures.length - 60} more</div>` : ""}
+        <div class="sub">Past figures are a guide. Meeting one does not guarantee a place.</div>` : ""}
+      <h3>About the school</h3>
+      <dl>${row("Address", esc(`${s.address}, Singapore ${s.postal}`))}
+        ${row("Phone", s.phone ? `<a href="tel:+65${esc(s.phone.replace(/\D/g, ""))}">${esc(s.phone)}</a>` : "")}
+        ${row("Email", s.email ? `<a href="mailto:${esc(s.email)}">${esc(s.email)}</a>` : "")}
+        ${row("Type", esc([s.type, s.nature, s.session].filter(Boolean).join(" · ")))}
+        ${row("Also", esc([...(s.tags || []), ...(s.programmes || [])].join(", ")))}
+        ${row("Mother tongue", esc((s.languages || []).join(", ")))}
+        ${row("Nearest MRT", esc(s.mrt || ""))}${row("Buses", esc(s.buses || ""))}
+        ${row("CCAs", esc((s.ccas || []).join(", ")))}</dl></div>`;
+  }
+  const leavingText = () => {
+    const d = new Date(`${leaving()}:00`);
+    return isNaN(d) ? "" : `leaving ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}, ${d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}`;
+  };
+  function schoolRow(s, level) {
+    const t = state.times[timeKey(s)], open = state.open === `${level}|${s.id}`;
+    const time = t ? (t.trip ? `${t.by === "own" ? "~" : ""}${minutes(t.trip.duration)}` : "no route") : state.asking[level] ? "…" : "–";
+    const strip = !(t && t.trip) ? "" : state.by === "drive" ? `<div class="strip">${roadText(t.trip)}</div>` : `<div class="strip">${t.trip.legs.map(legChip).join("<span>›</span>")}</div>`;
+    return `<li class="school${open ? " open" : ""}" data-school="${s.id}" data-level="${level}">
+      <button type="button" class="top" aria-expanded="${open}"><span class="name">${esc(s.name)}</span><span class="time">${time}</span>
+        <span>${strip}${shownFigures(s, level).map((f) => `<div class="figure">${esc(figureText(f))}</div>`).join("")}</span><span class="sub away">${awayText(s.away)} away</span></button>
+      ${open ? detail(s, t) : ""}</li>`;
+  }
+  function ordered(level) {
+    const seconds = (s) => { const t = state.times[timeKey(s)]; return t && t.trip ? t.trip.duration : Infinity; };
+    const rank = (s) => Math.min(...shownFigures(s, level).map(rankOf), Infinity);
+    const by = { time: seconds, far: (s) => s.away, figure: rank }[state.sort];
+    const diff = (a, b) => (a === b ? 0 : a < b ? -1 : 1);          // Infinity - Infinity is not a number
+    return nearest(level).sort((a, b) => diff(by(a), by(b)) || a.away - b.away);
+  }
+  function levelNote(level) {
+    const notes = [];
+    if (level === "primary") notes.push(`Distances here are straight lines to a map point, not the home-school distance that MOE uses for P1 registration. ${link("https://www.onemap.gov.sg/school", "Check the official one on OneMap")}.`);
+    if (level === "jc" && state.schools.some((s) => s.levels.includes("jc") && figuresOf(s, "jc").some((f) => f.scale === "L1R5"))) notes.push("From 2028 entry JCs use L1R4, so L1R5 cut-offs will not compare with it.");
+    if (state.sort === "figure" && !kindsFor(level).length) notes.push('No figures for this level yet: see "Cut-offs and Primary 1 demand" below. Shown nearest first.');
+    return notes.length ? `<div class="sub level-note">${notes.join(" ")}</div>` : "";
+  }
+  function levelSection(level) {
+    const all = state.schools.filter((s) => s.levels.includes(level)).length, list = ordered(level), kinds = kindsFor(level);
+    if (level !== "polytechnic" && kinds.length && !kinds.some(([k]) => k === state.kinds[level])) state.kinds[level] = kinds[0][0];
+    const pick = !kinds.length ? "" : level === "polytechnic"
+      ? `<label>Course <input type="search" data-course value="${esc(state.course)}" placeholder="e.g. nursing" /></label>`
+      : `<label>${level === "primary" ? "Demand" : "Cut-off"} <select data-kind="${level}">${kinds.map(([k, f]) => `<option value="${esc(k)}"${k === state.kinds[level] ? " selected" : ""}>${esc(level === "primary" ? `Phase ${kindName(f).replace(/^phase\s*/i, "")}` : kindName(f))}</option>`).join("")}</select></label>`;
+    const problem = state.problems[level] ? `<div class="sub">${esc(state.problems[level])} <button type="button" class="quiet" data-retry>Try again</button></div>` : "";
+    return `<section class="level" data-section="${level}"><div class="level-head"><span class="dot" style="background:${LEVELS[level].colour}">${LEVELS[level].letter}</span><h2>${LEVELS[level].name}</h2>${pick}</div>
+      ${levelNote(level)}${problem}<ul>${list.map((s) => schoolRow(s, level)).join("")}</ul>
+      ${list.length < all ? `<button type="button" class="quiet show-more" data-more="${level}">Show ${Math.min(EACH, all - list.length)} more, further away</button>` : ""}</section>`;
+  }
+  function render() {
+    document.querySelectorAll("[name=type]").forEach((r) => (r.checked = r.value === state.type));
+    $("leave").hidden = state.by === "drive";
+    $("levels").hidden = state.type !== "tertiary";
+    $("levels").innerHTML = TYPES.tertiary[1].map((id) => `<button type="button" data-toggle="${id}" aria-pressed="${state.tertiary.includes(id)}"><span class="dot" style="background:${LEVELS[id].colour}">${LEVELS[id].letter}</span>${LEVELS[id].name}</button>`).join("");
+    $("found").hidden = !state.home;
+    if (!state.home) return;
+    // keep the focus, and the caret in the course box, as the list is written afresh
+    const at = document.activeElement, box = at && at.closest && at.closest("[data-school], [data-section]");
+    const again = box && $("lists").contains(at) && [box.dataset.school ? `[data-school="${box.dataset.school}"][data-level="${box.dataset.level}"] .top` : at.matches("[data-course]") ? "[data-course]" : at.matches("[data-kind]") ? `[data-kind="${at.dataset.kind}"]` : null, at.selectionStart];
+    $("lists").innerHTML = Object.keys(LEVELS).filter((l) => state.levels.includes(l)).map(levelSection).join("");
+    if (again && again[0]) {
+      const el = $("lists").querySelector(again[0]);
+      if (el) { el.focus({ preventScroll: true }); if (el.matches("[data-course]")) el.setSelectionRange(again[1], again[1]); }
+    }
+    const busy = Object.values(state.asking).some(Boolean);
+    say(`Schools near ${state.home.name}. ${busy ? "Getting travel times…" : state.by === "drive" ? "Driving times are for no particular time of day, so allow more for morning traffic." : `Travel times are by bus and train, ${leavingText()}.`}`);
+  }
+
+  // ---- map
+  let leaflet = null, map = null, pins = null;
+  function loadLeaflet() {
+    return leaflet = leaflet || new Promise((resolve, reject) => {
+      const link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+      document.head.appendChild(link);
+      const script = document.createElement("script");
+      script.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
+      script.onload = resolve;
+      script.onerror = () => { leaflet = null; reject(new Error("Map failed to load")); };
+      document.body.appendChild(script);
+    });
+  }
+  async function drawMap(fit = false) {
+    try { await loadLeaflet(); } catch (e) { $("map").textContent = e.message; return; }
+    if (!state.home) return;
+    if (!map) {
+      map = L.map("map").setView([1.3521, 103.8198], 12);
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&copy; OpenStreetMap contributors", maxZoom: 19 }).addTo(map);
+      pins = L.layerGroup().addTo(map);
+    }
+    pins.clearLayers();
+    const home = [state.home.lat, state.home.lon], points = [home];
+    L.marker(home, { title: state.home.name, zIndexOffset: 1000, icon: L.divIcon({ className: "", iconSize: [16, 16], html: '<div class="home"></div>' }) }).addTo(pins);
+    const seen = new Set();
+    Object.keys(LEVELS).filter((l) => state.levels.includes(l)).forEach((level) => nearest(level).forEach((s) => {
+      if (seen.has(s.id)) return;             // a school with two levels gets one pin
+      seen.add(s.id);
+      const open = state.open && state.open.endsWith(`|${s.id}`);
+      points.push([s.lat, s.lon]);
+      L.marker([s.lat, s.lon], { title: s.name, alt: s.name, zIndexOffset: open ? 900 : 0, icon: L.divIcon({ className: `pin${open ? " open" : ""}`, iconSize: [24, 24],
+        html: `<span style="background:${LEVELS[level].colour}">${LEVELS[level].letter}</span>` }) }).addTo(pins).on("click", () => openSchool(level, s.id, true));
+    }));
+    if (fit) { map.invalidateSize(); map.fitBounds(L.latLngBounds(points), { padding: [25, 25] }); }
+  }
+  function openSchool(level, id, fromMap) {
+    const key = `${level}|${id}`;
+    state.open = state.open === key && !fromMap ? null : key;
+    render();
+    drawMap();
+    if (fromMap) { const el = $("lists").querySelector(`[data-school="${id}"][data-level="${level}"]`); if (el) el.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
+  }
+
+  // ---- figures panel
+  function note(text, bad = false) { $("figures-note").textContent = text; $("figures-note").classList.toggle("bad", bad); }
+  function importFigures(text) {
+    let added;
+    try { added = readFigures(text, new Date().getFullYear()); } catch (e) { return note(e.message, true); }
+    const before = state.figures;
+    state.figures = mergeFigures(before, added);
+    const kept = store(FIGURES_KEY, { version: 1, savedAt: new Date().toISOString(), figures: state.figures });
+    const schools = new Set(state.schools.map((s) => schoolKey(s.name)));
+    const strange = [...new Set(added.filter((f) => !schools.has(schoolKey(f.school))).map((f) => f.school))];
+    indexFigures();
+    render();
+    $("figures-text").value = "";
+    note(`Imported ${added.length} figure${added.length === 1 ? "" : "s"}. Check a few against MOE's page.` +
+      (strange.length ? `\nNot in the school list, so not shown: ${strange.slice(0, 10).join(", ")}${strange.length > 10 ? ` and ${strange.length - 10} more` : ""}. Fix the names and import again.` : "") +
+      (kept ? "" : "\nThis browser would not save them, so they last until you close the page. Export a copy."), !kept);
+  }
+  function exportFigures() {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify({ format: "sg-school-figures", version: 1, exportedAt: new Date().toISOString(), figures: state.figures }, null, 1)], { type: "application/json" }));
+    a.download = "school-figures.json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }
+  let sure = null;
+  function clearFigures() {
+    const b = $("figures-clear");
+    if (!sure) {
+      b.textContent = "Tap again to clear";
+      sure = setTimeout(() => { sure = null; b.textContent = "Clear"; }, 4000);
+      return;
+    }
+    clearTimeout(sure);
+    sure = null;
+    b.textContent = "Clear";
+    try { localStorage.removeItem(FIGURES_KEY); } catch { /* nothing was saved */ }
+    state.figures = [];
+    state.kinds = {};
+    indexFigures();
+    render();
+    note("Cleared.");
+  }
+
+  // ---- events
+  $("find").addEventListener("submit", (e) => { e.preventDefault(); findPlaces(); });
+  $("suggest").addEventListener("click", (e) => { const b = e.target.closest("[data-place]"); if (b) goTo(places[b.dataset.place]); });
+  $("here").addEventListener("click", useLocation);
+  $("levels").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-toggle]");
+    if (!b) return;
+    const id = b.dataset.toggle, others = state.tertiary.filter((l) => l !== id);
+    if (!others.length) return say("Keep at least one of the two on.");
+    state.tertiary = state.tertiary.includes(id) ? others : TYPES.tertiary[1];
+    setLevels();
+    saveSettings();
+    render();
+    $("levels").querySelector(`[data-toggle="${id}"]`).focus();
+    if (state.home) { drawMap(true); askTimes(); }
+  });
+  $("types").addEventListener("change", (e) => {
+    state.type = e.target.value;
+    state.open = null;
+    setLevels();
+    saveSettings();
+    render();
+    if (state.home) { drawMap(true); askTimes(); }
+  });
+  $("by").value = state.by;
+  $("by").addEventListener("change", () => { state.by = $("by").value; saveSettings(); if (state.home) restart(); else render(); });
+  $("sort").value = state.sort;
+  $("sort").addEventListener("change", () => { state.sort = $("sort").value; saveSettings(); render(); });
+  ["leave-time", "leave-date"].forEach((id) => $(id).addEventListener("change", () => { saveSettings(); if (state.home && $(id).value) restart(); }));
+  $("lists").addEventListener("click", (e) => {
+    const top = e.target.closest(".top"), more = e.target.closest("[data-more]");
+    if (top) { const li = top.closest("[data-school]"); openSchool(li.dataset.level, Number(li.dataset.school)); }
+    if (more) { state.showing[more.dataset.more] = (state.showing[more.dataset.more] || EACH) + EACH; render(); drawMap(true); askTimes(); }
+    if (e.target.closest("[data-retry]")) askTimes();
+  });
+  $("lists").addEventListener("change", (e) => { if (e.target.matches("[data-kind]")) { state.kinds[e.target.dataset.kind] = e.target.value; render(); } });
+  $("lists").addEventListener("input", (e) => { if (e.target.matches("[data-course]")) { state.course = e.target.value; render(); } });
+  $("theme").addEventListener("click", () => {
+    const root = document.documentElement;
+    const dark = root.getAttribute("data-theme") ? root.getAttribute("data-theme") === "dark" : window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+    root.setAttribute("data-theme", dark ? "light" : "dark");
+    try { localStorage.setItem("busStopTheme", dark ? "light" : "dark"); } catch { /* for this visit only */ }
+  });
+  $("prompt").value = FIGURES_PROMPT;
+  $("copy-prompt").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(FIGURES_PROMPT); note("Prompt copied. Paste it into an AI chat, with MOE's text under it."); }
+    catch { $("prompt").closest("details").open = true; $("prompt").select(); note("Copy the selected prompt."); }
+  });
+  $("figures-import").addEventListener("click", () => importFigures($("figures-text").value));
+  $("figures-choose").addEventListener("click", () => $("figures-file").click());
+  $("figures-file").addEventListener("change", async () => { const f = $("figures-file").files[0]; $("figures-file").value = ""; if (f) importFigures(await f.text()); });
+  $("figures-export").addEventListener("click", exportFigures);
+  $("figures-clear").addEventListener("click", clearFigures);
+
+  // ---- start
+  async function start() {
+    state.times = load(TIMES_KEY, {});
+    const kept = load(FIGURES_KEY, {});
+    try { state.figures = kept.figures ? readFigures(JSON.stringify(kept.figures), new Date().getFullYear()) : []; } catch { state.figures = []; }
+    try {
+      const res = await fetch("schools.json");
+      if (res.status === 403 || res.status === 404) throw Object.assign(new Error("missing"), { missing: true });
+      if (!res.ok) throw new Error(`error ${res.status}`);
+      const data = await res.json();
+      state.schools = data.schools.map((s, id) => ({ ...s, id }));
+      if (state.schools.length) {
+        $("credits").innerHTML = `Contains information from General information of schools, Co-curricular activities and MOE Programmes (Ministry of Education) and map positions from OneMap (Singapore Land Authority), accessed on ${esc(data.fetched)} from ${link("https://data.gov.sg/collections/457/view", "data.gov.sg")} and ${link("https://www.onemap.gov.sg", "OneMap")}, made available under the terms of the ${link("https://data.gov.sg/open-data-licence", "Singapore Open Data Licence version 1.0")}. Polytechnic details were added by hand. Not an official MOE service: check with the school or MOE before you decide.`;
+      }
+    } catch (e) { say(e.missing ? "The school list isn't ready yet. After the first deployment it takes a few minutes, so reload the page then. Still missing? See School finder in the README." : `The school list didn't load (${e.message}). Reload the page to try again.`); }
+    indexFigures();
+    render();
+  }
+  const started = start();
+</script>
+</body>
+</html>

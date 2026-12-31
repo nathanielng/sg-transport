@@ -74,6 +74,7 @@ Conditions:
   CreateBucketPolicy: !And [!Condition CreateDistribution, !Condition CreateBucket]
   NeedsManualBucketPolicy: !And [!Condition CreateDistribution, !Condition UseExistingBucket]
   DoDeployPage: !Equals [!Ref DeployPage, "true"]
+  MakesSchoolList: !And [!Condition HasOneMap, !Condition DoDeployPage]
 
 Resources:
   # ---------------------------------------------------------------- API key in Parameter Store
@@ -155,6 +156,16 @@ Resources:
                     - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${OneMapParameterPrefix}-email"
                     - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${OneMapParameterPrefix}-password"
           - !Ref AWS::NoValue
+        - !If
+          - MakesSchoolList
+          - PolicyName: school-list
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                - Effect: Allow
+                  Action: "lambda:InvokeFunction"
+                  Resource: !GetAtt SchoolsFunction.Arn
+          - !Ref AWS::NoValue
 
   ApiFunction:
     Type: AWS::Lambda::Function
@@ -171,6 +182,7 @@ Resources:
           ONEMAP_PARAM_PREFIX: !Ref OneMapParameterPrefix
           BUS_DATA_BUCKET: !Ref DataBucket
           BUS_DATA_FUNCTION: !Ref DataFunction
+          SCHOOLS_FUNCTION: !If [MakesSchoolList, !Ref SchoolsFunction, ""]
       Code:
         ZipFile: |
 @@APPFN@@
@@ -349,6 +361,14 @@ Resources:
                 type: aws_proxy
                 httpMethod: POST
                 uri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ApiFunction.Arn}/invocations"
+          /commutes:
+            get:
+              security: [{ api_key: [] }]
+              responses: {}
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ApiFunction.Arn}/invocations"
 
   ApiDeployment@@DEPLOYID@@:
     Type: AWS::ApiGateway::Deployment
@@ -464,7 +484,7 @@ Resources:
     Type: AWS::Lambda::Function
     Condition: DoDeployPage
     Properties:
-      Description: Uploads bus/index.html (custom resource)
+      Description: Uploads the bus page, the school finder and their files (custom resource)
       Runtime: python3.12
       Handler: index.handler
       Timeout: 30
@@ -486,6 +506,71 @@ Resources:
         - Key: bus/apple-touch-icon.png
           Type: image/png
           Content: "@@ICON@@"
+
+  # On its own, as a custom resource gets all its content, old and new, in one event of limited size
+  SchoolFinder:
+    Type: Custom::Page
+    Condition: DoDeployPage
+    DependsOn: PageFunctionRole
+    Properties:
+      ServiceToken: !GetAtt PageFunction.Arn
+      Bucket: !If [CreateBucket, !Ref WebBucket, !Ref ExistingBucketName]
+      Key: bus/school-finder.html
+      Content: "@@SCHOOLPAGE@@"
+
+  # The school finder's list of schools, made from MOE's open lists and OneMap
+  SchoolsFunctionRole:
+    Type: AWS::IAM::Role
+    Condition: MakesSchoolList
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: "sts:AssumeRole" }
+      ManagedPolicyArns: ["arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"]
+      Policies:
+        - PolicyName: school-list
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+                Resource: !Sub
+                  - "arn:${AWS::Partition}:s3:::${Bucket}/bus/schools.json"
+                  - Bucket: !If [CreateBucket, !Ref WebBucket, !Ref ExistingBucketName]
+              - Effect: Allow
+                Action: "ssm:GetParameter"
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${OneMapParameterPrefix}-email"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${OneMapParameterPrefix}-password"
+
+  SchoolsFunction:
+    Type: AWS::Lambda::Function
+    Condition: MakesSchoolList
+    Properties:
+      Description: Makes the school finder's list of schools (custom resource, and called by the API function)
+      Runtime: python3.12
+      Handler: index.handler
+      MemorySize: 512
+      Timeout: 900
+      Role: !GetAtt SchoolsFunctionRole.Arn
+      Environment:
+        Variables:
+          WEB_BUCKET: !If [CreateBucket, !Ref WebBucket, !Ref ExistingBucketName]
+          ONEMAP_PARAM_PREFIX: !Ref OneMapParameterPrefix
+      Code:
+        ZipFile: |
+@@SCHOOLSFN@@
+
+  # Has the list made when the stack is first deployed, without waiting for it, and deletes it with the stack
+  SchoolList:
+    Type: Custom::SchoolList
+    Condition: MakesSchoolList
+    DependsOn: SchoolsFunctionRole
+    Properties:
+      ServiceToken: !GetAtt SchoolsFunction.Arn
+      ServiceTimeout: 120
+      Version: "@@SCHOOLSID@@"    # changes with the code, and then the list is made again if it is old or has another format
 
   # ---------------------------------------------------------------- CloudFront (only if not supplied)
   OriginAccessControl:
@@ -570,6 +655,10 @@ Outputs:
     Condition: CreateDistribution
     Description: Open this in a browser. No login; the page calls /api/* on the same domain.
     Value: !Sub "https://${Distribution.DomainName}/bus/index.html"
+  SchoolFinderUrl:
+    Condition: CreateDistribution
+    Description: The school finder, a page of its own
+    Value: !Sub "https://${Distribution.DomainName}/bus/school-finder.html"
   ApiProxyExampleUrl:
     Condition: CreateDistribution
     Description: Example API call through CloudFront (key added server-side)

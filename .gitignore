@@ -21,3 +21,9 @@ node_modules/
 
 # hosted MCP server's build output
 .packaged.yaml
+
+# made by tools/update_schools.py; on AWS the app makes its own
+/schools.json
+
+# school figures copied from MOE: for your own use, not for the repo
+school-figures*.json

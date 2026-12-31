@@ -1,5 +1,5 @@
 import gzip, heapq, http.client, json, os, re, threading, time, traceback, urllib.error, urllib.request, urllib.parse
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from datetime import datetime, timedelta, timezone
 from math import radians, cos, sin, sqrt, atan2
 
@@ -608,8 +608,9 @@ def decode_polyline(text):
  return out
 
 
-def onemap_route(a, b, mode, walk):
- now = datetime.now(SG)
+def onemap_route(a, b, mode, walk, when=None):
+ """Up to three journeys, for leaving now, or at `when`"""
+ now = when or datetime.now(SG)
  plan = onemap_get("public/routingsvc/route", {
   "start": f"{a[0]},{a[1]}", "end": f"{b[0]},{b[1]}", "routeType": "pt", "mode": MODES[mode],
   "date": now.strftime("%m-%d-%Y"), "time": now.strftime("%H:%M:%S"), "maxWalkDistance": walk, "numItineraries": 3,
@@ -825,13 +826,13 @@ def nearby_places(net, at, metres):
  return out
 
 
-def own_route(a, b, mode, walk, transfer_minutes):
+def own_route(a, b, mode, walk, transfer_minutes, when=None):
  """Up to three journeys. With nothing in reach, the walk is allowed to grow."""
- out = plan_own(a, b, mode, walk, transfer_minutes)
+ out = plan_own(a, b, mode, walk, transfer_minutes, when)
  longer = walk
  while not any(any(l["mode"] != "walk" for l in j["legs"]) for j in out["journeys"]) and longer < 1500:
   longer = min(1500, longer * 2)
-  wider = plan_own(a, b, mode, longer, transfer_minutes)
+  wider = plan_own(a, b, mode, longer, transfer_minutes, when)
   if any(any(l["mode"] != "walk" for l in j["legs"]) for j in wider["journeys"]):
    out = dict(wider, walkWidened=longer)
  return out
@@ -842,13 +843,13 @@ INF = float("inf")
 NONE = (INF,)
 
 
-def plan_own(a, b, mode, walk, transfer_minutes):
+def plan_own(a, b, mode, walk, transfer_minutes, when=None):
  """RAPTOR (Delling, Pajor and Werneck, 2012), with average waits in place of a timetable.
  Round k finds the quickest way to every stop and station using k rides, so one search gives the quickest journey
  for each number of changes. The change cost then picks between them: it is not part of the search."""
  net = network()
  pos, label, patterns, walks = net["pos"], net["label"], net["patterns"], net["walks"]
- column = period(datetime.now(SG))
+ column = period(when or datetime.now(SG))
  penalty = transfer_minutes * 60
  waits = {}
 
@@ -1068,6 +1069,67 @@ def plan_own(a, b, mode, walk, transfer_minutes):
  return {"planner": "own", "journeys": journeys}
 
 
+# Travel times from one place to many, for the school finder. One request for all of them, as a deployment allows 500 a day.
+COMMUTES_MAX = 16
+COMMUTES_AT_ONCE = 6         # OneMap requests at a time
+COMMUTES_SECONDS = 20        # answer by then with what there is: the Lambda stops at 25
+
+
+def commute(a, b, planner, walk, when):
+ """The quickest journey, without its map paths, or None if there is none"""
+ found = onemap_route(a, b, "both", walk, when) if planner == "onemap" else own_route(a, b, "both", walk, 5, when)
+ if not found["journeys"]:
+  return None
+ best = min(found["journeys"], key=lambda j: j["duration"] + j.get("startsIn", 0))
+ end = lambda p: {"name": p["name"], "code": p["code"]}
+ return {"duration": best["duration"] + best.get("startsIn", 0), "walk": best["walk"], "transfers": best["transfers"],
+         "legs": [{"mode": l["mode"], "route": l["route"], "also": l.get("also") or [], "from": end(l["from"]), "to": end(l["to"]),
+                   "duration": l["duration"], "distance": l["distance"], "stops": l["stops"]} for l in best["legs"]]}
+
+
+def commutes(a, places, planner, walk, when, by="transit"):
+ """A commute for each place, in order. One that could not be asked for is {"failed": true}, and one with no journey null."""
+ if planner == "onemap":
+  onemap_token()              # log in once, before several requests need it
+ pool = ThreadPoolExecutor(COMMUTES_AT_ONCE if planner == "onemap" else 1)
+ jobs = [pool.submit(drive, a, b) if by == "drive" else pool.submit(commute, a, b, planner, walk, when) for b in places]
+ end, out, problem = time.monotonic() + COMMUTES_SECONDS, [], None
+ for job in jobs:
+  try:
+   out.append(job.result(timeout=max(0, end - time.monotonic())))
+  except UPSTREAM + (TimeoutError, FutureTimeout) as e:
+   problem = e
+   out.append({"failed": True})
+ pool.shutdown(wait=False, cancel_futures=True)
+ if problem and all(c == {"failed": True} for c in out):
+  raise OSError(f"no travel times: {problem!r}")
+ return {"planner": planner, "by": by, "leave": when.strftime("%Y-%m-%dT%H:%M") if when else None, "commutes": out}
+
+
+def drive(a, b):
+ """OneMap's driving time (s) and distance (m), or None if there is no way. It takes no departure time."""
+ found = onemap_get("public/routingsvc/route", {"start": f"{a[0]},{a[1]}", "end": f"{b[0]},{b[1]}", "routeType": "drive"}, timeout=12)
+ total = found.get("route_summary") or {}
+ if found.get("status") or not total.get("total_time"):
+  return None
+ return {"duration": round(total["total_time"]), "distance": round(total.get("total_distance") or 0), "legs": []}
+
+
+SCHOOLS_FUNCTION = os.environ.get("SCHOOLS_FUNCTION", "")
+asked_schools = {"at": 0}
+
+
+def ask_schools():
+ """Have the school list made again if it is old, without waiting for it. The function itself knows how old it is."""
+ if not SCHOOLS_FUNCTION or time.time() - asked_schools["at"] < TTL:
+  return
+ asked_schools["at"] = time.time()
+ try:
+  aws("lambda").invoke(FunctionName=SCHOOLS_FUNCTION, InvocationType="Event", Payload=b"{}")
+ except Exception as e:
+  print("could not ask for a new school list", repr(e))
+
+
 def point(text):
  lat, lon = (float(v) for v in (text or "").split(","))
  if not (1.1 < lat < 1.5 and 103.5 < lon < 104.2):
@@ -1152,6 +1214,23 @@ def lambda_handler(event, context):
      return resp(503, {"error": "OneMap journey planning is not configured"})
     return resp(200, onemap_route(a, b, mode, walk))
    return resp(200, own_route(a, b, mode, walk, transfer))
+  if path.endswith("/commutes"):
+   by = p.get("by", "transit")
+   try:
+    a, to = point(p.get("from")), [point(t) for t in (p.get("to") or "").split(";")]
+    walk = max(100, min(int(p.get("walk", 900)), 1500))
+    when = None if by == "drive" else datetime.strptime(p.get("leave") or "", "%Y-%m-%dT%H:%M").replace(tzinfo=SG)
+   except (TypeError, ValueError):
+    return resp(400, {"error": "from must be lat,lon in Singapore, to a list of them split by ;, leave a time like 2027-01-06T06:45, and walk a number"})
+   planner = p.get("planner", "onemap")
+   if len(to) > COMMUTES_MAX or planner not in ("onemap", "own") or by not in ("transit", "drive"):
+    return resp(400, {"error": f"at most {COMMUTES_MAX} places at a time, planner must be onemap or own, and by transit or drive"})
+   if by == "drive" and planner == "own":
+    return resp(400, {"error": "driving times come from onemap only"})
+   if planner == "onemap" and not ONEMAP_PARAM:
+    return resp(503, {"error": "OneMap journey planning is not configured"})
+   ask_schools()
+   return resp(200, commutes(a, to, planner, walk, when, by))
   if path.endswith("/crowd"):
    if p.get("line") not in CROWD_LINES:
     return resp(400, {"error": "line must be one of " + ", ".join(CROWD_LINES)})
