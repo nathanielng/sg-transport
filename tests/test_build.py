@@ -47,5 +47,9 @@ def test_no_placeholders_left(built):
 
 def test_the_pipeline_runs_files_that_are_there():
     pipeline = (ROOT / "shared" / "pipeline.yaml").read_text()
-    for path in (re.search(r"python3 (\S+\.py)", pipeline).group(1), re.search(r"--template-file (\S+)", pipeline).group(1)):
+    spec = (ROOT / re.search(r"BuildSpec: (\S+)", pipeline).group(1)).read_text()
+    for path in (re.search(r"python3 (\S+\.py)", spec).group(1), re.search(r"--template-file (\S+)", spec).group(1)):
         assert (ROOT / path).exists(), path
+    # The steps come from the repo and the variables from the stack, so a new one needs the stack redeployed
+    given = set(re.findall(r"\{ Name: ([A-Z_]+), Value", pipeline))
+    assert set(re.findall(r"\$([A-Z_]+)", spec)) - {"CUR", "LTA", "ID"} <= given
