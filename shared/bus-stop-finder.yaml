@@ -2058,20 +2058,34 @@ Resources:
 
           def levels(code):
               """Which of our levels a school teaches, from MOE's main level: PRIMARY, SECONDARY (S1-S5), JUNIOR COLLEGE,
-              CENTRALISED INSTITUTE, MIXED LEVEL (S1-JC2) and so on"""
+              CENTRALISED INSTITUTE, MIXED LEVEL (S1-JC2), MIXED LEVEL (S1-S5, JC1-JC2) and so on"""
               code = code.upper()
-              span = re.search(r"\(\s*([A-Z]+)\s*\d?\s*-\s*([A-Z]+)\s*\d?\s*\)", code)
-              first, last = span.groups() if span else ("", "")
-              found = []
-              if "PRIMARY" in code or first == "P":
-                  found.append("primary")
-              if "SECONDARY" in code or first == "S" or (first == "P" and last in ("S", "JC")):
-                  found.append("secondary")
-              if "JUNIOR" in code or "INSTITUTE" in code or last == "JC" or first == "JC":
-                  found.append("jc")
+              grades, found = ("P", "S", "JC"), set()
+              for part in re.findall(r"\((.*?)\)", code):
+                  for span in part.split(","):
+                      ends = [grades.index(g) for g in re.findall(r"\b(P|S|JC)\s*\d", span)]
+                      if ends:
+                          found.update(range(min(ends), max(ends) + 1))
+              found.update(i for i, words in enumerate((("PRIMARY",), ("SECONDARY",), ("JUNIOR", "INSTITUTE"))) if any(w in code for w in words))
               if not found:
                   raise ValueError(f"unknown level in MOE's list: {code}")
-              return found
+              return [("primary", "secondary", "jc")[i] for i in sorted(found)]
+
+
+          def known_levels(rows):
+              """The rows whose level is understood. A few new wordings cost a few schools, not the whole list."""
+              out, strange = [], []
+              for r in rows:
+                  try:
+                      levels(r["mainlevel_code"])
+                      out.append(r)
+                  except ValueError:
+                      strange.append(f'{r["school_name"]} ({r["mainlevel_code"]})')
+              if strange:
+                  logging.warning("level not understood, so left out: %s", ", ".join(strange))
+              if len(strange) > 10:
+                  raise ValueError("too many schools with a level that isn't understood, so nothing was changed")
+              return out
 
 
           def pick(row, *names):
@@ -2166,6 +2180,7 @@ Resources:
               rows = lists["general"]
               if len(rows) < LISTS["general"][2]:
                   raise ValueError(f"only {len(rows)} schools in the list: it looks cut short, so nothing was changed")
+              rows = known_levels(rows)
               find = finder({r["school_name"]: levels(r["mainlevel_code"]) for r in rows})
               get = lambda name, value: extras(lists.get(name) or [], value, find)
               ccas, subjects, programmes = get("ccas", cca), get("subjects", subject), get("programmes", lambda r: pick(r, "moe_programme"))
@@ -2304,7 +2319,7 @@ Resources:
     Properties:
       ServiceToken: !GetAtt SchoolsFunction.Arn
       ServiceTimeout: 120
-      Version: "602d953b"    # changes with the code, and then the list is made again if it is old or has another format
+      Version: "7c43d44e"    # changes with the code, and then the list is made again if it is old or has another format
 
   # ---------------------------------------------------------------- CloudFront (only if not supplied)
   OriginAccessControl:

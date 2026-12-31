@@ -187,10 +187,19 @@ def test_school_list_has_what_the_page_shows_and_no_staff_names(tool, monkeypatc
 def test_levels(tool):
     for code, expected in {"PRIMARY": ["primary"], "SECONDARY (S1-S5)": ["secondary"], "SECONDARY (S1-S4)": ["secondary"], "JUNIOR COLLEGE": ["jc"],
                            "CENTRALISED INSTITUTE": ["jc"], "MIXED LEVEL (P1-S4)": ["primary", "secondary"], "MIXED LEVEL (S1-JC2)": ["secondary", "jc"],
-                           "MIXED LEVEL (P1-JC2)": ["primary", "secondary", "jc"]}.items():
+                           "MIXED LEVEL (P1-JC2)": ["primary", "secondary", "jc"],
+                           "MIXED LEVEL (S1-S5, JC1-JC2)": ["secondary", "jc"], "MIXED LEVEL (P1-P6, S1-S4)": ["primary", "secondary"],
+                           "JUNIOR COLLEGE (JC1-JC2)": ["jc"], "PRIMARY (P1-P6)": ["primary"]}.items():
         assert tool.made.levels(code) == expected
     with pytest.raises(ValueError):
         tool.made.levels("SOMETHING NEW")
+
+
+def test_a_new_wording_costs_one_school_not_the_list(tool, caplog):
+    rows = [{"school_name": n, "mainlevel_code": c} for n, c in (("ONE", "PRIMARY"), ("TWO", "SOMETHING NEW"))]
+    assert tool.made.known_levels(rows) == rows[:1] and "TWO (SOMETHING NEW)" in caplog.text
+    with pytest.raises(ValueError, match="too many"):
+        tool.made.known_levels(rows[1:] * 11)
 
 
 def test_ccas_are_told_apart_by_level_only_where_the_list_does(tool):
