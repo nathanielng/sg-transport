@@ -7,6 +7,10 @@ data/bus_stops.json
 data/*.part
 .pytest_cache/
 
+# the public site, as public-site/ makes it
+/_site/
+/_site-data/
+
 # local deploy config and old build output
 .aws-sam/
 samconfig.toml

@@ -1,0 +1,35 @@
+/* The public copy's own parts, in the pages' colours */
+#public-note { display: flex; align-items: center; gap: 0.6rem; margin: 0.3rem 0 0.6rem; padding: 0.45rem 0.4rem 0.45rem 0.75rem; border-radius: 0.5rem; background: var(--chip); color: var(--text); font-size: 0.85rem; line-height: 1.35; }
+#public-note[hidden] { display: none; }
+#public-note span { flex: 1; }
+.public-link { flex: none; padding: 0.35rem 0; min-height: 0; border: none; background: none; color: var(--accent); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
+.public-x { flex: none; width: 2.4rem; height: 2.4rem; min-height: 0; padding: 0; border: none; border-radius: 0.5rem; background: none; color: var(--text-muted); font-size: 1rem; cursor: pointer; }
+#public-button { flex: none; min-height: 0; height: 2.2rem; padding: 0 0.55rem; border: none; border-radius: 0.5rem; background: var(--toggle-bg); color: var(--toggle-text); font-size: 0.8rem; white-space: nowrap; }
+@media (max-width: 359px) { #public-button { padding: 0 0.3rem; } }
+#public-button.on { background: var(--svc-bg); color: var(--svc); font-weight: 600; }
+.header-buttons:has(#public-button) { display: flex; align-items: center; gap: 0.4rem; }
+#public-keys { width: min(34rem, calc(100vw - 1.5rem)); max-height: calc(100vh - 2rem); max-height: calc(100dvh - 2rem); margin: auto; padding: 1rem 1.1rem 1.2rem; overflow: auto; border: 1px solid var(--border); border-radius: 0.8rem; background: var(--bg); color: var(--text); line-height: 1.45; }
+#public-keys::backdrop { background: rgba(0, 0, 0, .5); }
+#public-keys [hidden] { display: none; }
+#public-keys h2 { margin: 0; color: var(--text); font-size: 1.15rem; text-transform: none; letter-spacing: 0; }
+#public-keys h3 { margin: 1.1rem 0 0.2rem; font-size: 1rem; }
+#public-keys p { margin: 0.3rem 0 0.6rem; }
+#public-keys a { color: var(--accent); }
+#public-keys form { display: grid; gap: 0.6rem; margin: 0.6rem 0; }
+#public-keys label { display: grid; gap: 0.25rem; font-size: 0.85rem; color: var(--text-muted); }
+#public-keys input { width: 100%; }
+#public-keys form button, #public-out { justify-self: start; min-height: 2.6rem; padding: 0.5rem 1rem; }
+#public-keys details { padding: 0.35rem 0; border-top: 1px solid var(--border); }
+#public-keys summary { padding: 0.35rem 0; font-weight: 600; cursor: pointer; }
+#public-keys ol, #public-keys ul { margin: 0.2rem 0 0.5rem; padding-left: 1.2rem; }
+#public-keys li { margin: 0.25rem 0; }
+#public-keys pre { overflow-x: auto; margin: 0.4rem 0; padding: 0.6rem; border-radius: 0.5rem; background: var(--chip); font-size: 0.75rem; }
+#public-say { min-height: 1.4rem; font-size: 0.9rem; }
+#public-say.bad { color: var(--danger); }
+.public-top { display: flex; align-items: center; justify-content: space-between; }
+.public-often { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.3rem 0; }
+.public-often span { padding: 0.2rem 0.55rem; border-radius: 0.5rem; background: var(--chip); font-size: 0.85rem; }
+/* what only LTA's live data could fill */
+#mrt-crowd, #bus-read, #bus-refresh, .next-bus { display: none !important; }
+.public-credit { margin: 1.5rem 0 0; font-size: 0.75rem; color: var(--text-muted); }
+.public-credit a { color: inherit; }

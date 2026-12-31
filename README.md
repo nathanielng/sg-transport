@@ -7,7 +7,7 @@ Singapore bus stops, live bus arrivals, MRT and LRT stations and service alerts,
 - **School finder**: a page of its own that finds schools near an address, with travel times by bus and train or by car. It is deployed with the web app. See [school-finder](school-finder/).
 - **MCP server**: the same for AI assistants such as Claude, [on your computer](mcp-server/local/) or [hosted on AWS](mcp-server/api-gateway/), with [AgentCore Gateway](mcp-server/agentcore-gateway/) as an option. See [mcp-server](mcp-server/).
 
-[Project page](https://nathanielng.github.io/sg-transport/)
+[Project page](https://nathanielng.github.io/sg-transport/), with a public copy of the [web app](https://nathanielng.github.io/sg-transport/bus/index.html) and the [school finder](https://nathanielng.github.io/sg-transport/bus/school-finder.html). It has no server and no live bus times. See [public-site](public-site/).
 
 ## Web app
 
@@ -218,6 +218,7 @@ The offline tests replace LTA and OneMap with fakes, and run the journey planner
 | `transport_core.py` | What the command line and the MCP servers share: calls `shared/app.py` and shortens its answers |
 | `sg_transport.py` | The command line |
 | `mcp-server/` | The MCP server: its tools, and a folder for each way to run it |
+| `public-site/` | The public copy on GitHub Pages: its build, and what stands in for the API |
 | `tools/bench_route.py` | Times the journey planner on random trips |
 | `tools/bench_cold_start.py` | Times a new Lambda's first search, with and without the copy in S3 |
 | `tools/compare_planners.py` | Compares the journey planner with an earlier commit's, for speed and answers |
