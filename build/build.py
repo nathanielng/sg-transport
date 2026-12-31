@@ -13,7 +13,8 @@ dataid = hashlib.sha1(data_code.encode()).hexdigest()[:8]
 data_code = textwrap.indent(data_code.rstrip()+"\n", " "*10).rstrip("\n")
 app_code = textwrap.indent(app_code.rstrip()+"\n", " "*10).rstrip("\n")
 for k, v in {"@@KEYFN@@": ind("keyfn.py"), "@@APPFN@@": app_code, "@@DATAFN@@": data_code, "@@DATAID@@": dataid, "@@PAGEFN@@": ind("pagefn.py"), "@@PAGE@@": page, "@@ICON@@": packed("apple-touch-icon.png"),
-             "@@SCHOOLPAGE@@": packed("../school-finder.html"), "@@SCHOOLS@@": packed("../schools.json")}.items():
+             "@@SCHOOLPAGE@@": packed("../school-finder.html"), "@@SCHOOLSFN@@": ind("schoolsfn.py"),
+             "@@SCHOOLSID@@": hashlib.sha1(open("schoolsfn.py","rb").read()).hexdigest()[:8]}.items():
     t = t.replace(k, v)
 open("../bus-stop-finder.yaml", "w").write(t)
 print(len(t.encode()))

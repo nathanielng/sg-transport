@@ -77,7 +77,10 @@ def make_handler(app):
                 self.end_headers()
             elif url.path in FILES:
                 path, content_type = FILES[url.path]
-                self.send(200, content_type, path.read_bytes())
+                if path.exists():
+                    self.send(200, content_type, path.read_bytes())
+                else:            # schools.json, until tools/update_schools.py has made it
+                    self.send(404, "text/plain", b"not found")
             elif url.path.startswith("/api/"):
                 event = {"path": url.path[4:], "queryStringParameters": dict(urllib.parse.parse_qsl(url.query))}
                 result = app.lambda_handler(event, None)

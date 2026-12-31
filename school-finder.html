@@ -133,8 +133,9 @@
     <fieldset class="types" id="types"><legend>School type</legend>
       <label><input type="radio" name="type" value="primary" /><span>Primary</span></label><label><input type="radio" name="type" value="secondary" /><span>Secondary</span></label><label><input type="radio" name="type" value="tertiary" /><span>Tertiary</span></label></fieldset>
     <div class="levels" id="levels" role="group" aria-label="Tertiary schools to show" hidden></div>
+    <label>Getting there <select id="by"><option value="transit">Bus and train</option><option value="drive">Drive</option></select></label>
     <label>Sort by <select id="sort"><option value="time">Travel time</option><option value="far">Distance</option><option value="figure">Cut-off or demand</option></select></label>
-    <div class="leave"><label>Leave <input id="leave-time" type="time" value="06:45" required aria-label="Leave at" /></label>
+    <div class="leave" id="leave"><label>Leave <input id="leave-time" type="time" value="06:45" required aria-label="Leave at" /></label>
       <input id="leave-date" type="date" required aria-label="On this date" /></div>
   </div>
   <div id="status" class="sub" role="status"></div>
@@ -289,16 +290,17 @@ The text:
   const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; } };
 
   const state = { schools: [], home: null, seq: 0, open: null, showing: {}, times: {}, asking: {}, problems: {}, kinds: {}, course: "",
-    type: "primary", tertiary: ["jc", "polytechnic"], levels: [], sort: "time", figures: [] };
+    type: "primary", tertiary: ["jc", "polytechnic"], levels: [], by: "transit", sort: "time", figures: [] };
   const settings = load(SETTINGS_KEY, {});
   if (Object.hasOwn(TYPES, settings.type)) state.type = settings.type;
   const kept = Array.isArray(settings.tertiary) ? TYPES.tertiary[1].filter((l) => settings.tertiary.includes(l)) : [];
   if (kept.length) state.tertiary = kept;
   const setLevels = () => (state.levels = state.type === "tertiary" ? state.tertiary : TYPES[state.type][1]);
   setLevels();
+  if (settings.by === "drive") state.by = "drive";
   if (["time", "far", "figure"].includes(settings.sort)) state.sort = settings.sort;
   if (/^\d\d:\d\d$/.test(settings.leave || "")) $("leave-time").value = settings.leave;
-  const saveSettings = () => store(SETTINGS_KEY, { type: state.type, tertiary: state.tertiary, sort: state.sort, leave: $("leave-time").value });
+  const saveSettings = () => store(SETTINGS_KEY, { type: state.type, tertiary: state.tertiary, by: state.by, sort: state.sort, leave: $("leave-time").value });
 
   // A Wednesday, as public holidays often fall on or move to a Monday
   function nextWednesday(from) {
@@ -364,7 +366,7 @@ The text:
 
   // ---- travel times. Each is kept in the browser for two weeks, as the same trip at the same time seldom changes.
   const spot = (p) => `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`;
-  const timeKey = (s) => `${spot(state.home)}|${spot(s)}|${leaving()}`;
+  const timeKey = (s) => `${spot(state.home)}|${spot(s)}|${state.by === "drive" ? "drive" : leaving()}`;      // driving times are for no time of day
   const nearest = (level) => state.schools.filter((s) => s.levels.includes(level)).sort((a, b) => a.away - b.away).slice(0, state.showing[level] || EACH);
   function keepTimes() {
     const recent = Object.entries(state.times).filter(([, t]) => Date.now() - t.at < TIMES_DAYS * 86400000).sort((a, b) => b[1].at - a[1].at).slice(0, TIMES_MAX);
@@ -380,8 +382,8 @@ The text:
     askTimes();
   }
   async function askTimes() {
-    const run = state.run, home = state.home, leave = leaving();
-    if (!home || !/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(leave)) return;
+    const run = state.run, home = state.home, leave = leaving(), drive = state.by === "drive";
+    if (!home || (!drive && !/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(leave))) return;
     const missing = (level) => (state.levels.includes(level) ? nearest(level).filter((s) => !state.times[timeKey(s)]).slice(0, 16) : []);     // the API takes 16 at a time
     for (const level of Object.keys(LEVELS)) {
       if (state.asking[level]) continue;
@@ -390,10 +392,10 @@ The text:
       for (let some = missing(level); some.length && !state.problems[level]; some = missing(level)) {
         state.asking[level] = true;
         render();
-        const ask = (planner) => api(`/commutes?${new URLSearchParams({ from: spot(home), to: some.map(spot).join(";"), leave, walk: WALK, planner })}`);
+        const ask = (planner) => api(`/commutes?${new URLSearchParams({ from: spot(home), to: some.map(spot).join(";"), ...(drive ? { by: "drive" } : { leave, walk: WALK, planner }) })}`);
         try {
           let got;
-          try { got = await ask("onemap"); } catch (e) { if (e.status !== 503) throw e; got = await ask("own"); }
+          try { got = await ask("onemap"); } catch (e) { if (e.status !== 503 || drive) throw e; got = await ask("own"); }
           if (run !== state.run) return;
           got.commutes.forEach((c, k) => {
             if (c && c.failed) state.problems[level] = "Some travel times didn't come through.";
@@ -402,7 +404,7 @@ The text:
           keepTimes();
         } catch (e) {
           if (run !== state.run) return;
-          state.problems[level] = `Travel times didn't come through (${e.message}).`;
+          state.problems[level] = drive && e.status === 503 ? "Driving times need a OneMap login: see Place search in the README." : `Travel times didn't come through (${e.message}).`;
         }
         state.asking[level] = false;
         render();
@@ -450,13 +452,16 @@ The text:
     if (l.mode === "walk") return `Walk ${Math.round(l.distance / 10) * 10} m to ${to} (${minutes(l.duration)})`;
     return `${l.mode === "rail" ? `${legName(l)} line` : `Bus ${legName(l)}`} from ${stopName(l.from)} to ${to} (${l.stops} stop${l.stops === 1 ? "" : "s"}, ${minutes(l.duration)})`;
   }
+  const roadText = (trip) => `${(trip.distance / 1000).toFixed(1)} km by road`;
+  const DRIVE_NOTE = "OneMap's estimate, not for any time of day. Allow more for morning traffic and for stopping.";
+  const trafficUrl = (s) => `https://www.google.com/maps/dir/?${new URLSearchParams({ api: 1, origin: spot(state.home), destination: spot(s), travelmode: "driving" })}`;
   const row = (name, html) => (html ? `<dt>${name}</dt><dd>${html}</dd>` : "");
   function detail(s, t) {
     const trip = t && t.trip, figures = figuresOf(s);
     const moe = s.levels.includes("polytechnic") ? link("https://www.moe.gov.sg/coursefinder", "MOE CourseFinder") : link("https://www.moe.gov.sg/schoolfinder", "MOE SchoolFinder");
     return `<div class="more">
       <div class="links">${safeUrl(s.url) ? link(s.url, "School website") : ""}${moe}${s.levels.includes("primary") ? link("https://www.onemap.gov.sg/school", "Official P1 distance check (OneMap)") : ""}</div>
-      ${trip ? `<h3>Getting there, ${esc(leavingText())}</h3><ol>${trip.legs.map((l, i) => `<li>${esc(legText(l, i, trip.legs))}</li>`).join("")}</ol>
+      ${state.by === "drive" ? `<h3>Driving there</h3>${trip ? `<div>${minutes(trip.duration)}, ${roadText(trip)}</div>` : ""}<div class="sub">${DRIVE_NOTE}</div><div class="links">${link(trafficUrl(s), "Traffic now on Google Maps")}</div>` : trip ? `<h3>Getting there, ${esc(leavingText())}</h3><ol>${trip.legs.map((l, i) => `<li>${esc(legText(l, i, trip.legs))}</li>`).join("")}</ol>
         <div class="sub">${t.by === "own" ? "Our estimate, from bus frequencies and distances." : "From OneMap's timetables."} Includes waiting.</div>` : ""}
       ${figures.length ? `<h3>Your imported figures</h3><ul>${figures.sort((a, b) => b.year - a.year || kindName(a).localeCompare(kindName(b))).slice(0, 60).map((f) => `<li>${esc(figureText(f))}</li>`).join("")}</ul>${figures.length > 60 ? `<div class="sub">and ${figures.length - 60} more</div>` : ""}
         <div class="sub">Past figures are a guide. Meeting one does not guarantee a place.</div>` : ""}
@@ -477,7 +482,7 @@ The text:
   function schoolRow(s, level) {
     const t = state.times[timeKey(s)], open = state.open === `${level}|${s.id}`;
     const time = t ? (t.trip ? `${t.by === "own" ? "~" : ""}${minutes(t.trip.duration)}` : "no route") : state.asking[level] ? "…" : "–";
-    const strip = t && t.trip ? `<div class="strip">${t.trip.legs.map(legChip).join("<span>›</span>")}</div>` : "";
+    const strip = !(t && t.trip) ? "" : state.by === "drive" ? `<div class="strip">${roadText(t.trip)}</div>` : `<div class="strip">${t.trip.legs.map(legChip).join("<span>›</span>")}</div>`;
     return `<li class="school${open ? " open" : ""}" data-school="${s.id}" data-level="${level}">
       <button type="button" class="top" aria-expanded="${open}"><span class="name">${esc(s.name)}</span><span class="time">${time}</span>
         <span>${strip}${shownFigures(s, level).map((f) => `<div class="figure">${esc(figureText(f))}</div>`).join("")}</span><span class="sub away">${awayText(s.away)} away</span></button>
@@ -510,6 +515,7 @@ The text:
   }
   function render() {
     document.querySelectorAll("[name=type]").forEach((r) => (r.checked = r.value === state.type));
+    $("leave").hidden = state.by === "drive";
     $("levels").hidden = state.type !== "tertiary";
     $("levels").innerHTML = TYPES.tertiary[1].map((id) => `<button type="button" data-toggle="${id}" aria-pressed="${state.tertiary.includes(id)}"><span class="dot" style="background:${LEVELS[id].colour}">${LEVELS[id].letter}</span>${LEVELS[id].name}</button>`).join("");
     $("found").hidden = !state.home;
@@ -523,7 +529,7 @@ The text:
       if (el) { el.focus({ preventScroll: true }); if (el.matches("[data-course]")) el.setSelectionRange(again[1], again[1]); }
     }
     const busy = Object.values(state.asking).some(Boolean);
-    say(`Schools near ${state.home.name}. ${busy ? "Getting travel times…" : `Travel times are by bus and train, ${leavingText()}.`}`);
+    say(`Schools near ${state.home.name}. ${busy ? "Getting travel times…" : state.by === "drive" ? "Driving times are for no particular time of day, so allow more for morning traffic." : `Travel times are by bus and train, ${leavingText()}.`}`);
   }
 
   // ---- map
@@ -640,6 +646,8 @@ The text:
     render();
     if (state.home) { drawMap(true); askTimes(); }
   });
+  $("by").value = state.by;
+  $("by").addEventListener("change", () => { state.by = $("by").value; saveSettings(); if (state.home) restart(); else render(); });
   $("sort").value = state.sort;
   $("sort").addEventListener("change", () => { state.sort = $("sort").value; saveSettings(); render(); });
   ["leave-time", "leave-date"].forEach((id) => $(id).addEventListener("change", () => { saveSettings(); if (state.home && $(id).value) restart(); }));
@@ -675,13 +683,14 @@ The text:
     try { state.figures = kept.figures ? readFigures(JSON.stringify(kept.figures), new Date().getFullYear()) : []; } catch { state.figures = []; }
     try {
       const res = await fetch("schools.json");
+      if (res.status === 403 || res.status === 404) throw Object.assign(new Error("missing"), { missing: true });
       if (!res.ok) throw new Error(`error ${res.status}`);
       const data = await res.json();
       state.schools = data.schools.map((s, id) => ({ ...s, id }));
       if (state.schools.length) {
         $("credits").innerHTML = `Contains information from General information of schools, Co-curricular activities and MOE Programmes (Ministry of Education) and map positions from OneMap (Singapore Land Authority), accessed on ${esc(data.fetched)} from ${link("https://data.gov.sg/collections/457/view", "data.gov.sg")} and ${link("https://www.onemap.gov.sg", "OneMap")}, made available under the terms of the ${link("https://data.gov.sg/open-data-licence", "Singapore Open Data Licence version 1.0")}. Polytechnic details were added by hand. Not an official MOE service: check with the school or MOE before you decide.`;
-      } else say("The school list has not been made yet. Run tools/update_schools.py: see School finder in the README.");
-    } catch (e) { say(`The school list didn't load (${e.message}). Reload the page to try again.`); }
+      }
+    } catch (e) { say(e.missing ? "The school list isn't ready yet. After the first deployment it takes a few minutes, so reload the page then. Still missing? See School finder in the README." : `The school list didn't load (${e.message}). Reload the page to try again.`); }
     indexFigures();
     render();
   }

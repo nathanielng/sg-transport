@@ -45,7 +45,7 @@ const SCHOOLS = [
   school("Near Primary School", ["primary"], 0.99, { url: "https://near.example", phone: "61112222", ccas: ["Choir"] }), school("Far Primary School", ["primary"], 1.6, { url: "javascript:alert(1)" }),
   school("Both Levels School", ["primary", "secondary"], 2.5), school("Example Secondary School", ["secondary"], 3), school("<b>Example</b> Junior College", ["jc"], 4), school("Singapore Polytechnic", ["polytechnic"], 5)];
 
-async function open({ schools = SCHOOLS, commutes, storage = {}, url = "https://example.test/bus/school-finder.html" } = {}) {
+async function open({ list = 200, schools = SCHOOLS, commutes, storage = {}, url = "https://example.test/bus/school-finder.html" } = {}) {
   const errors = [], calls = [], virtualConsole = new VirtualConsole();
   virtualConsole.on("jsdomError", (e) => { if (!/Not implemented/.test(e.message)) errors.push(e); });
   const trip = (to) => ({ duration: Math.round((1.4 - parseFloat(to)) * 60000), walk: 200, transfers: 0, legs: [{ mode: "bus", route: "14", also: [], from: { name: "Opp A", code: "10009" }, to: { name: "B", code: "10010" }, duration: 600, distance: 900, stops: 3 }] });
@@ -57,7 +57,7 @@ async function open({ schools = SCHOOLS, commutes, storage = {}, url = "https://
       calls.push(path);
       const q = new URLSearchParams(path.split("?")[1]);
       const reply = (status, body) => ({ ok: status < 400, status, json: async () => body });
-      if (path === "schools.json") return reply(200, { fetched: "2026-12-31", schools });
+      if (path === "schools.json") return reply(list, { fetched: "2026-12-31", schools });
       if (path.startsWith("/api/places")) return reply(200, { places: [{ Name: "Home <1>", Address: "Somewhere", Latitude: 1.3, Longitude: 103.8 }] });
       if (commutes) return commutes(q, reply);
       return reply(200, { planner: q.get("planner"), leave: q.get("leave"), commutes: q.get("to").split(";").map(trip) });
@@ -205,6 +205,37 @@ test("show more asks only about the schools it adds", async () => {
   assert.deepEqual(p.asked().map((c) => new URLSearchParams(c.split("?")[1]).get("to").split(";").length), [8, 8]);
 });
 
-test("without a school list the page says how to make one", async () => {
-  assert.match((await open({ schools: [] })).$("status").textContent, /tools\/update_schools\.py/);
+test("until AWS has made the school list, the page says to come back", async () => {
+  for (const list of [403, 404]) assert.match((await open({ list })).$("status").textContent, /isn't ready yet/);
+  assert.match((await open({ list: 500 })).$("status").textContent, /didn't load \(error 500\)/);
+});
+
+test("driving asks for driving times, keeps them apart from bus and train, and is remembered", async () => {
+  const drive = (q, reply) => reply(200, { planner: "onemap", commutes: q.get("to").split(";").map((_, i) => (q.get("by") ? { duration: 600 + i * 60, distance: 4200, legs: [] } : { duration: 3000, walk: 0, transfers: 0, legs: [] })) });
+  const p = await open({ commutes: drive });
+  await p.find();
+  const by = async (v) => { p.$("by").value = v; p.$("by").dispatchEvent(new p.window.Event("change")); await p.settle(); };
+  await by("drive");
+  const q = new URLSearchParams(p.asked()[1].split("?")[1]);
+  assert.deepEqual([q.get("by"), q.get("leave"), q.get("planner")], ["drive", null, null]);
+  assert.equal(p.$("leave").hidden, true, "a time would make no difference");
+  assert.equal(p.all(".time")[0].textContent, "10 min");
+  assert.match(p.all(".strip")[0].textContent, /4\.2 km by road/);
+  assert.match(p.$("status").textContent, /allow more for morning traffic/);
+  p.all(".top")[0].click();
+  assert.match(p.window.document.querySelector('.more a[href^="https://www.google.com/maps/dir/"]').href, /travelmode=driving/);
+  await by("transit");
+  assert.equal(p.all(".time")[0].textContent, "50 min");
+  await by("drive");
+  assert.equal(p.asked().length, 2, "both are kept");
+  const again = await open({ commutes: drive, storage: { schoolSettings: p.window.localStorage.getItem("schoolSettings") } });
+  assert.equal(again.$("by").value, "drive");
+  assert.deepEqual(p.errors, []);
+});
+
+test("without OneMap there are no driving times, and no guess in their place", async () => {
+  const p = await open({ commutes: (q, reply) => reply(503, {}), storage: { schoolSettings: '{"by": "drive"}' } });
+  await p.find();
+  assert.equal(p.asked().length, 1);
+  assert.match(p.$("lists").textContent, /Driving times need a OneMap login/);
 });

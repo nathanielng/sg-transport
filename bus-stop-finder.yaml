@@ -74,6 +74,7 @@ Conditions:
   CreateBucketPolicy: !And [!Condition CreateDistribution, !Condition CreateBucket]
   NeedsManualBucketPolicy: !And [!Condition CreateDistribution, !Condition UseExistingBucket]
   DoDeployPage: !Equals [!Ref DeployPage, "true"]
+  MakesSchoolList: !And [!Condition HasOneMap, !Condition DoDeployPage]
 
 Resources:
   # ---------------------------------------------------------------- API key in Parameter Store
@@ -178,6 +179,16 @@ Resources:
                     - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${OneMapParameterPrefix}-email"
                     - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${OneMapParameterPrefix}-password"
           - !Ref AWS::NoValue
+        - !If
+          - MakesSchoolList
+          - PolicyName: school-list
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                - Effect: Allow
+                  Action: "lambda:InvokeFunction"
+                  Resource: !GetAtt SchoolsFunction.Arn
+          - !Ref AWS::NoValue
 
   ApiFunction:
     Type: AWS::Lambda::Function
@@ -194,6 +205,7 @@ Resources:
           ONEMAP_PARAM_PREFIX: !Ref OneMapParameterPrefix
           BUS_DATA_BUCKET: !Ref DataBucket
           BUS_DATA_FUNCTION: !Ref DataFunction
+          SCHOOLS_FUNCTION: !If [MakesSchoolList, !Ref SchoolsFunction, ""]
       Code:
         ZipFile: |
           import gzip, heapq, http.client, json, os, re, threading, time, traceback, urllib.error, urllib.request, urllib.parse
@@ -1285,12 +1297,12 @@ Resources:
                              "duration": l["duration"], "distance": l["distance"], "stops": l["stops"]} for l in best["legs"]]}
 
 
-          def commutes(a, places, planner, walk, when):
+          def commutes(a, places, planner, walk, when, by="transit"):
            """A commute for each place, in order. One that could not be asked for is {"failed": true}, and one with no journey null."""
            if planner == "onemap":
             onemap_token()              # log in once, before several requests need it
            pool = ThreadPoolExecutor(COMMUTES_AT_ONCE if planner == "onemap" else 1)
-           jobs = [pool.submit(commute, a, b, planner, walk, when) for b in places]
+           jobs = [pool.submit(drive, a, b) if by == "drive" else pool.submit(commute, a, b, planner, walk, when) for b in places]
            end, out, problem = time.monotonic() + COMMUTES_SECONDS, [], None
            for job in jobs:
             try:
@@ -1301,7 +1313,31 @@ Resources:
            pool.shutdown(wait=False, cancel_futures=True)
            if problem and all(c == {"failed": True} for c in out):
             raise OSError(f"no travel times: {problem!r}")
-           return {"planner": planner, "leave": when.strftime("%Y-%m-%dT%H:%M"), "commutes": out}
+           return {"planner": planner, "by": by, "leave": when.strftime("%Y-%m-%dT%H:%M") if when else None, "commutes": out}
+
+
+          def drive(a, b):
+           """OneMap's driving time (s) and distance (m), or None if there is no way. It takes no departure time."""
+           found = onemap_get("public/routingsvc/route", {"start": f"{a[0]},{a[1]}", "end": f"{b[0]},{b[1]}", "routeType": "drive"}, timeout=12)
+           total = found.get("route_summary") or {}
+           if found.get("status") or not total.get("total_time"):
+            return None
+           return {"duration": round(total["total_time"]), "distance": round(total.get("total_distance") or 0), "legs": []}
+
+
+          SCHOOLS_FUNCTION = os.environ.get("SCHOOLS_FUNCTION", "")
+          asked_schools = {"at": 0}
+
+
+          def ask_schools():
+           """Have the school list made again if it is old, without waiting for it. The function itself knows how old it is."""
+           if not SCHOOLS_FUNCTION or time.time() - asked_schools["at"] < TTL:
+            return
+           asked_schools["at"] = time.time()
+           try:
+            aws("lambda").invoke(FunctionName=SCHOOLS_FUNCTION, InvocationType="Event", Payload=b"{}")
+           except Exception as e:
+            print("could not ask for a new school list", repr(e))
 
 
           def point(text):
@@ -1389,18 +1425,22 @@ Resources:
               return resp(200, onemap_route(a, b, mode, walk))
              return resp(200, own_route(a, b, mode, walk, transfer))
             if path.endswith("/commutes"):
+             by = p.get("by", "transit")
              try:
               a, to = point(p.get("from")), [point(t) for t in (p.get("to") or "").split(";")]
               walk = max(100, min(int(p.get("walk", 900)), 1500))
-              when = datetime.strptime(p.get("leave") or "", "%Y-%m-%dT%H:%M").replace(tzinfo=SG)
+              when = None if by == "drive" else datetime.strptime(p.get("leave") or "", "%Y-%m-%dT%H:%M").replace(tzinfo=SG)
              except (TypeError, ValueError):
               return resp(400, {"error": "from must be lat,lon in Singapore, to a list of them split by ;, leave a time like 2027-01-06T06:45, and walk a number"})
              planner = p.get("planner", "onemap")
-             if len(to) > COMMUTES_MAX or planner not in ("onemap", "own"):
-              return resp(400, {"error": f"at most {COMMUTES_MAX} places at a time, and planner must be onemap or own"})
+             if len(to) > COMMUTES_MAX or planner not in ("onemap", "own") or by not in ("transit", "drive"):
+              return resp(400, {"error": f"at most {COMMUTES_MAX} places at a time, planner must be onemap or own, and by transit or drive"})
+             if by == "drive" and planner == "own":
+              return resp(400, {"error": "driving times come from onemap only"})
              if planner == "onemap" and not ONEMAP_PARAM:
               return resp(503, {"error": "OneMap journey planning is not configured"})
-             return resp(200, commutes(a, to, planner, walk, when))
+             ask_schools()
+             return resp(200, commutes(a, to, planner, walk, when, by))
             if path.endswith("/crowd"):
              if p.get("line") not in CROWD_LINES:
               return resp(400, {"error": "line must be one of " + ", ".join(CROWD_LINES)})
@@ -1701,7 +1741,7 @@ Resources:
                 httpMethod: POST
                 uri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ApiFunction.Arn}/invocations"
 
-  ApiDeploymentfef8fbf1:
+  ApiDeploymente03011f1:
     Type: AWS::ApiGateway::Deployment
     Properties:
       RestApiId: !Ref Api
@@ -1711,7 +1751,7 @@ Resources:
     Type: AWS::ApiGateway::Stage
     Properties:
       RestApiId: !Ref Api
-      DeploymentId: !Ref ApiDeploymentfef8fbf1
+      DeploymentId: !Ref ApiDeploymente03011f1
       StageName: prod
       MethodSettings:
         - { HttpMethod: "*", ResourcePath: "/*", ThrottlingRateLimit: 2, ThrottlingBurstLimit: 3 }
@@ -1865,11 +1905,301 @@ Resources:
       ServiceToken: !GetAtt PageFunction.Arn
       Bucket: !If [CreateBucket, !Ref WebBucket, !Ref ExistingBucketName]
       Key: bus/school-finder.html
-      Content: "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"
-      Assets:
-        - Key: bus/schools.json
-          Type: application/json
-          Content: "H4sIAAAAAAAC/6vmUlBKSy1JzkhNUbJSyCvNydEBihQnZ+Tn5xQDRaJjuWq5AICJ9eclAAAA"
+      Content: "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"
+
+  # The school finder's list of schools, made from MOE's open lists and OneMap
+  SchoolsFunctionRole:
+    Type: AWS::IAM::Role
+    Condition: MakesSchoolList
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: "sts:AssumeRole" }
+      ManagedPolicyArns: ["arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"]
+      Policies:
+        - PolicyName: school-list
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+                Resource: !Sub
+                  - "arn:${AWS::Partition}:s3:::${Bucket}/bus/schools.json"
+                  - Bucket: !If [CreateBucket, !Ref WebBucket, !Ref ExistingBucketName]
+              - Effect: Allow
+                Action: "ssm:GetParameter"
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${OneMapParameterPrefix}-email"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${OneMapParameterPrefix}-password"
+
+  SchoolsFunction:
+    Type: AWS::Lambda::Function
+    Condition: MakesSchoolList
+    Properties:
+      Description: Makes the school finder's list of schools (custom resource, and called by the API function)
+      Runtime: python3.12
+      Handler: index.handler
+      MemorySize: 512
+      Timeout: 900
+      Role: !GetAtt SchoolsFunctionRole.Arn
+      Environment:
+        Variables:
+          WEB_BUCKET: !If [CreateBucket, !Ref WebBucket, !Ref ExistingBucketName]
+          ONEMAP_PARAM_PREFIX: !Ref OneMapParameterPrefix
+      Code:
+        ZipFile: |
+          """
+          Makes schools.json, the school finder's list of schools. On AWS this file is a Lambda function that writes the list to
+          the web bucket. On your own computer tools/update_schools.py uses the same code.
+
+          Three lists by MOE on data.gov.sg, and map positions from OneMap for each postal code, all under the Singapore Open Data
+          Licence. The five polytechnics are not in MOE's lists and are added here. Staff names are left out.
+          """
+          import csv
+          import io
+          import json
+          import logging
+          import os
+          import re
+          import time
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+          from datetime import datetime, timedelta, timezone
+
+          DATASETS = "https://api-open.data.gov.sg/v1/public/api/datasets/"
+          # Each list, and a column that only it has, to tell the files of --folder apart
+          LISTS = {"general": ("d_688b934f82c1059ed0a6993d2a829089", "mainlevel_code"),
+                   "ccas": ("d_9aba12b5527843afb0b2e8e4ed6ac6bd", "cca_generic_name"),
+                   "programmes": ("d_b0697d22a7837a4eddf72efb66a36fc2", "moe_programme")}
+          PAUSE = 6                   # s between calls to data.gov.sg, which allows two in 10 s without a key
+          ONEMAP = "https://www.onemap.gov.sg/api/"
+          FORMAT = 1                  # raise it when the fields of a school change, so that the list is made again at once
+          LEAST = 300                 # MOE lists about 340: fewer means the download was cut short
+          POLYTECHNICS = [
+              ("Singapore Polytechnic", "500 Dover Road", "139651", "https://www.sp.edu.sg"),
+              ("Ngee Ann Polytechnic", "535 Clementi Road", "599489", "https://www.np.edu.sg"),
+              ("Temasek Polytechnic", "21 Tampines Avenue 1", "529757", "https://www.tp.edu.sg"),
+              ("Nanyang Polytechnic", "180 Ang Mo Kio Avenue 8", "569830", "https://www.nyp.edu.sg"),
+              ("Republic Polytechnic", "9 Woodlands Avenue 9", "738964", "https://www.rp.edu.sg"),
+          ]
+          CAPITALS = {"CHIJ", "NUS", "MOE", "II", "III"}
+          SMALL = {"of", "and", "the", "for", "in", "at"}
+
+
+          def fetch(url, data=None, headers=None):
+              request = urllib.request.Request(url, data=data, headers={"User-Agent": "sg-transport", **(headers or {})})
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  return response.read()
+
+
+          def download(dataset):
+              """A list as CSV text. data.gov.sg prepares the file first, then says where it is."""
+              fetch(f"{DATASETS}{dataset}/initiate-download")
+              for _ in range(20):
+                  time.sleep(PAUSE)
+                  data = json.loads(fetch(f"{DATASETS}{dataset}/poll-download")).get("data") or {}
+                  if data.get("url"):
+                      time.sleep(PAUSE)
+                      return fetch(data["url"]).decode("utf-8-sig")
+              raise ValueError("data.gov.sg did not prepare a file")
+
+
+          def read_csv(text):
+              """Rows with names like school_name for the columns, however the file spells them, and "" for na"""
+              key = lambda k: re.sub(r"\W+", "_", k.strip().lower())
+              blank = lambda v: "" if (v or "").strip().lower() in ("", "na", "n.a.", "nil", "-") else v.strip()
+              return [{key(k): blank(v) for k, v in row.items() if k} for row in csv.DictReader(io.StringIO(text))]
+
+
+          def get_lists():
+              out = {}
+              for name, (dataset, _) in LISTS.items():
+                  logging.info("downloading %s", name)
+                  out[name] = read_csv(download(dataset))
+              return out
+
+
+          def tidy(text):
+              """ADMIRALTY PRIMARY SCHOOL -> Admiralty Primary School"""
+              def word(match):
+                  w = match.group(0)
+                  if w in CAPITALS:
+                      return w
+                  return w.lower() if w.lower() in SMALL and match.start() else w[0] + w[1:].lower()
+              return re.sub(r"[A-Z][A-Z'’]*", word, " ".join(text.upper().split()))
+
+
+          def levels(code):
+              """Which of our levels a school teaches, from MOE's main level: PRIMARY, SECONDARY (S1-S5), JUNIOR COLLEGE,
+              CENTRALISED INSTITUTE, MIXED LEVEL (S1-JC2) and so on"""
+              code = code.upper()
+              span = re.search(r"\(\s*([A-Z]+)\s*\d?\s*-\s*([A-Z]+)\s*\d?\s*\)", code)
+              first, last = span.groups() if span else ("", "")
+              found = []
+              if "PRIMARY" in code or first == "P":
+                  found.append("primary")
+              if "SECONDARY" in code or first == "S" or (first == "P" and last in ("S", "JC")):
+                  found.append("secondary")
+              if "JUNIOR" in code or "INSTITUTE" in code or last == "JC" or first == "JC":
+                  found.append("jc")
+              if not found:
+                  raise ValueError(f"unknown level in MOE's list: {code}")
+              return found
+
+
+          def extras(rows, value, among):
+              """{school name: sorted values} from a list with a row for each. Names that are not in `among` are reported."""
+              out = {}
+              for r in rows:
+                  school = " ".join((r.get("school_name") or r.get("school") or "").upper().split())
+                  if value(r):
+                      out.setdefault(school, set()).add(value(r))
+              strange = sorted(set(out) - among)
+              if strange:
+                  logging.warning("not in the main list, so left out: %s", ", ".join(strange))
+              return {k: sorted(v) for k, v in out.items()}
+
+
+          def cca_name(row):
+              """The activity, like Basketball. MOE's two columns are its kind (Physical Sports) and the activity itself."""
+              kinds = ("PHYSICAL SPORTS", "VISUAL AND PERFORMING ARTS", "CLUBS AND SOCIETIES", "UNIFORMED GROUPS", "OTHERS")
+              names = [v for k, v in row.items() if k.endswith(("grouping_desc", "generic_name")) and v and v.upper() not in kinds]
+              return tidy(names[0]) if names else ""
+
+
+          def read_schools(lists):
+              rows = lists["general"]
+              if len(rows) < LEAST:
+                  raise ValueError(f"only {len(rows)} schools in the list: it looks cut short, so nothing was changed")
+              full = lambda r: " ".join(r["school_name"].upper().split())
+              among = {full(r) for r in rows}
+              ccas = extras(lists["ccas"], cca_name, among)
+              programmes = extras(lists["programmes"], lambda r: r["moe_programme"], among)
+              out = []
+              for r in rows:
+                  web = r["url_address"] if re.match(r"https?://", r["url_address"], re.I) else ""
+                  yes = lambda key: r.get(key, "").lower() in ("yes", "y")
+                  nature = {"BOYS": "Boys", "GIRLS": "Girls"}.get(re.sub(r"\W.*", "", r["nature_code"].upper()), "Co-ed")
+                  kind = {"GOVERNMENT-AIDED SCH": "Government-aided school"}.get(r["type_code"], r["type_code"].capitalize())
+                  out.append({
+                      "name": tidy(r["school_name"]), "levels": levels(r["mainlevel_code"]), "address": tidy(r["address"]),
+                      "postal": r["postal_code"].zfill(6), "url": web, "phone": r["telephone_no"], "email": r["email_address"].lower(),
+                      "type": kind, "nature": nature, "session": r["session_code"].capitalize(),
+                      "tags": [tag for key, tag in (("ip_ind", "Integrated Programme"), ("sap_ind", "SAP"), ("autonomous_ind", "Autonomous"),
+                                                    ("gifted_ind", "Gifted Education Programme")) if yes(key)],
+                      "languages": [r[k].capitalize() for k in ("mothertongue1_code", "mothertongue2_code", "mothertongue3_code") if r.get(k)],
+                      "mrt": tidy(r["mrt_desc"]), "buses": " ".join(r["bus_desc"].split()),
+                      "programmes": programmes.get(full(r), []), "ccas": ccas.get(full(r), [])})
+              out += [{"name": n, "levels": ["polytechnic"], "address": a, "postal": p, "url": u} for n, a, p, u in POLYTECHNICS]
+              return [{k: v for k, v in school.items() if v} for school in out]
+
+
+          def login(email, password):
+              body = json.dumps({"email": email, "password": password}).encode()
+              return json.loads(fetch(ONEMAP + "auth/post/getToken", body, {"Content-Type": "application/json"}))["access_token"]
+
+
+          def position(postal, token):
+              """(lat, lon) of a postal code, or None if OneMap does not know it"""
+              query = urllib.parse.urlencode({"searchVal": postal, "returnGeom": "Y", "getAddrDetails": "Y", "pageNum": 1})
+              for wait in (2, 10, 30, None):
+                  try:
+                      found = json.loads(fetch(ONEMAP + "common/elastic/search?" + query, headers={"Authorization": token})).get("results") or []
+                      break
+                  except (OSError, ValueError) as e:
+                      if wait is None or getattr(e, "code", 0) in (401, 403):
+                          raise
+                      logging.info("OneMap: %r, trying again in %d s", e, wait)
+                      time.sleep(wait)
+              for place in found:
+                  if place.get("POSTAL") == postal:
+                      lat, lon = round(float(place["LATITUDE"]), 5), round(float(place["LONGITUDE"]), 5)
+                      if 1.1 < lat < 1.5 and 103.5 < lon < 104.2:
+                          return lat, lon
+              return None
+
+
+          def make_list(lists, before, sign_in):
+              """What goes in schools.json. Positions in `before`, an older list, are used again when the postal code is the same.
+              About 340 places are asked for the first time, four a second, so that takes a few minutes."""
+              schools = read_schools(lists)
+              logging.info("%d schools, polytechnics included", len(schools))
+              known = {s["postal"]: (s["lat"], s["lon"]) for s in (before or {}).get("schools", [])}
+              token = sign_in() if any(s["postal"] not in known for s in schools) else None
+              placed, lost = [], []
+              for i, school in enumerate(schools, 1):
+                  at = known.get(school["postal"])
+                  if not at:
+                      at = known[school["postal"]] = position(school["postal"], token)
+                      time.sleep(0.25)
+                  if at:
+                      placed.append({**school, "lat": at[0], "lon": at[1]})
+                  else:
+                      lost.append(school)
+                  if i % 50 == 0:
+                      logging.info("%d of %d placed", i, len(schools))
+              for school in lost:
+                  logging.warning("OneMap has no position for %s (%s): left out", school["name"], school["postal"])
+              if len(lost) > 10:
+                  raise ValueError("too many schools without a position, so nothing was changed")
+              today = datetime.now(timezone(timedelta(hours=8))).date().isoformat()
+              return {"format": FORMAT, "fetched": today, "schools": placed}
+
+
+          # ---- on AWS
+          KEY = "bus/schools.json"
+          FRESH = 30                  # days a list is used before it is made again. MOE updates its lists about once a year.
+
+
+          def stored_list(s3, bucket):
+              """(the list there is, its age in days), or (None, 0)"""
+              try:
+                  found = s3.get_object(Bucket=bucket, Key=KEY)
+                  return json.loads(found["Body"].read()), (datetime.now(timezone.utc) - found["LastModified"]).days
+              except Exception as e:      # none yet, or damaged
+                  logging.info("no list to start from: %r", e)
+                  return None, 0
+
+
+          def handler(event, context):
+              """Called by CloudFormation, with a RequestType, and by the API function, with nothing"""
+              import boto3
+              logging.getLogger().setLevel(logging.INFO)
+              s3, bucket, kind = boto3.client("s3"), os.environ["WEB_BUCKET"], event.get("RequestType")
+              if kind:
+                  import cfnresponse
+                  if kind == "Delete":
+                      try:
+                          s3.delete_object(Bucket=bucket, Key=KEY)
+                      except Exception as e:
+                          logging.exception("could not delete the list")
+                          return cfnresponse.send(event, context, "FAILED", {}, event["PhysicalResourceId"], reason=str(e))
+                      return cfnresponse.send(event, context, "SUCCESS", {}, event["PhysicalResourceId"])
+                  # Answer first: a deployment should not wait minutes for the list, or fail when data.gov.sg or OneMap does
+                  cfnresponse.send(event, context, "SUCCESS", {}, f"{bucket}/{KEY}")
+              before, age = stored_list(s3, bucket)
+              if before and before.get("format") == FORMAT and age < FRESH:
+                  logging.info("the list is %d days old: kept", age)      # so a deployment does not download it again either
+                  return None
+              ssm, prefix = boto3.client("ssm"), os.environ["ONEMAP_PARAM_PREFIX"]
+              secret = lambda name: ssm.get_parameter(Name=prefix + name, WithDecryption=True)["Parameter"]["Value"]
+              # If this fails, Lambda tries twice more, and the list there was stays
+              data = make_list(get_lists(), before, lambda: login(secret("-email"), secret("-password")))
+              s3.put_object(Bucket=bucket, Key=KEY, ContentType="application/json", CacheControl="max-age=3600",
+                            Body=json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode())
+              logging.info("stored %d schools", len(data["schools"]))
+
+  # Has the list made when the stack is first deployed, without waiting for it, and deletes it with the stack
+  SchoolList:
+    Type: Custom::SchoolList
+    Condition: MakesSchoolList
+    DependsOn: SchoolsFunctionRole
+    Properties:
+      ServiceToken: !GetAtt SchoolsFunction.Arn
+      ServiceTimeout: 120
+      Version: "549726ed"    # changes with the code, and then the list is made again if it is old or has another format
 
   # ---------------------------------------------------------------- CloudFront (only if not supplied)
   OriginAccessControl:

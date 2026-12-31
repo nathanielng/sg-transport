@@ -70,7 +70,7 @@ CloudFront adds the API key on the server side, so the browser never sees it and
 | `GET /service?no=` | A bus service's stops, in order, for each direction |
 | `GET /buses?no=&direction=` | Where a service's buses are now, in one direction (`1` or `2`) |
 | `GET /route?from=lat,lon&to=lat,lon` | Up to 3 journeys. Also takes `planner` (`onemap` or `own`, default `own`), `mode` (`both`, `bus` or `rail`), `walk` (metres, 100 to 1500, default 600) and, for `own`, `transfer` (minutes each change costs, 0 to 30, default 5) |
-| `GET /commutes?from=lat,lon&to=lat,lon;lat,lon&leave=2027-01-06T06:45` | The quickest journey to each of up to 16 places, leaving at that time. Also takes `planner` (`onemap` or `own`, default `onemap`) and `walk` (default 900) |
+| `GET /commutes?from=lat,lon&to=lat,lon;lat,lon&leave=2027-01-06T06:45` | The quickest journey to each of up to 16 places, leaving at that time. Also takes `planner` (`onemap` or `own`, default `onemap`) and `walk` (default 900). With `by=drive` it gives driving times and distances from OneMap instead, and needs no `leave` |
 
 #### Bus data on AWS
 
@@ -213,7 +213,7 @@ The offline tests replace LTA and OneMap with fakes, and run the journey planner
 | Path | What it is |
 |---|---|
 | `bus-index.html` | The web page |
-| `school-finder.html`, `schools.json` | The school finder and its list of schools |
+| `school-finder.html`, `build/schoolsfn.py` | The school finder, and the function that makes its list of schools |
 | `local_server.py` | Runs the app on your computer (option 1) |
 | `build/app.py` | API Lambda code |
 | `build/datafn.py` | Copies LTA's bus lists to S3, for new Lambdas |
@@ -338,23 +338,27 @@ To rotate the API key:
 
 ## School finder
 
-`school-finder.html` is a separate page, at `/bus/school-finder.html` beside the web app. Choose primary, secondary or tertiary (JCs with Millennia Institute, polytechnics, or both) and type a postal code or address. It lists the nearest schools of that type, on a map and with the time to each by bus and train.
+`school-finder.html` is a separate page, at `/bus/school-finder.html` beside the web app. Choose primary, secondary or tertiary (JCs with Millennia Institute, polytechnics, or both) and type a postal code or address. It lists the nearest schools of that type, on a map and with the time to each by bus and train, or by car.
 
 - **Travel times** are for leaving at the time and date you set: 6:45 AM next Wednesday unless you change them. They come from OneMap's timetables, or from our own planner (marked ~) when there is no OneMap login. They are kept in the browser for two weeks.
+- **Driving:** choose Drive under Getting there for OneMap's driving time and road distance. OneMap takes no departure time for driving, so allow more for morning traffic. Each school has a link that opens Google Maps with the traffic now. Driving needs the OneMap login, as our own planner knows only buses and trains.
 - **Each school** shows its journey, website, phone, email, type, mother tongue languages, special programmes and CCAs. Eight are shown for each level, and **Show more** adds eight.
 - **Distances** are straight lines to a map point. They are not MOE's home-school distance for Primary 1 registration, which goes by the school's boundary, so the page gives no 1 km or 2 km verdict and links to [OneMap School Query](https://www.onemap.gov.sg/school) for it.
 - **Cut-offs and Primary 1 demand** are not included. You add your own, and they stay in your browser. See [docs/school-figures.md](docs/school-figures.md).
 
 ### The school list
 
-`schools.json` is made by a script, from MOE's open lists on data.gov.sg and positions from OneMap. Run it once before you use the page, and then once a year: MOE usually updates its lists in January.
+On AWS the app makes the list itself, so there is nothing to run. A Lambda function (`build/schoolsfn.py`) downloads three of MOE's open lists from data.gov.sg, looks up each postal code with your OneMap login from Parameter Store, and stores `bus/schools.json` in the web bucket. The first deployment starts it, and the list is ready a few minutes later.
+
+It then keeps the list for 30 days (`FRESH`). Deployments and searches leave a fresh list alone. The first search after that has it made again in the background, asking OneMap only about new postal codes. MOE usually updates its lists in January. If data.gov.sg or OneMap can't be reached, the old list stays. It needs `OneMapParameterPrefix`, as place search does.
+
+On your own computer, make the list with the same code. `schools.json` is git-ignored:
 
 ```bash
 uv run tools/update_schools.py      # needs ONEMAP_EMAIL and ONEMAP_PASSWORD in .env
-git add schools.json bus-stop-finder.yaml && git commit -m "Update the school list"
 ```
 
-It leaves out principals' and vice-principals' names. The five polytechnics are not in MOE's lists, so their address and website are in the script. If data.gov.sg can't be reached from there, download the three CSV files by hand and use `--folder`.
+The list leaves out principals' and vice-principals' names. The five polytechnics are not in MOE's lists, so their address and website are in the code. If the page still says that the list isn't ready, look at the SchoolsFunction log in CloudWatch.
 
 ### Running and deploying it
 

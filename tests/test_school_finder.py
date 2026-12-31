@@ -1,7 +1,11 @@
 """The school finder: travel times to many places (/commutes), and the script that makes its list of schools."""
+import io
 import json
 import re
+import sys
+import types
 import urllib.error
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -82,7 +86,36 @@ def test_own_planner_goes_by_the_time_asked_not_now(planner):
     assert {w.strftime("%Y-%m-%dT%H:%M") for w in asked} == {MORNING}
 
 
-# ---- tools/update_schools.py
+def test_driving_times_need_no_departure_time(onemap):
+    answers = {"1.31,103.81": {"status": 0, "route_summary": {"total_time": 754, "total_distance": 6120}}, "1.32,103.82": {"status": 207, "status_message": "no route"}}
+    onemap.onemap_get = lambda path, q, timeout=6: onemap.asked.append(q) or answers[q["end"]]
+    status, body = call(onemap, "/commutes", **{"from": HOME, "to": ";".join(answers), "by": "drive"})
+    assert status == 200 and body["by"] == "drive"
+    assert body["commutes"] == [{"duration": 754, "distance": 6120, "legs": []}, None]
+    assert all(q["routeType"] == "drive" for q in onemap.asked)
+    assert call(onemap, "/commutes", **{"from": HOME, "to": "1.31,103.81", "by": "fly", "leave": MORNING})[0] == 400
+    assert call(onemap, "/commutes", **{"from": HOME, "to": "1.31,103.81", "by": "drive", "planner": "own"})[0] == 400
+    onemap.ONEMAP_PARAM = ""
+    assert call(onemap, "/commutes", **{"from": HOME, "to": "1.31,103.81", "by": "drive"})[0] == 503
+
+
+def test_a_search_asks_for_a_new_school_list_once_a_day_and_does_not_need_it(onemap, monkeypatch):
+    invoked = []
+
+    class Lambda:
+        def invoke(self, **kwargs):
+            invoked.append(kwargs)
+            raise RuntimeError("AccessDenied")
+
+    monkeypatch.setattr(onemap, "aws", lambda service: Lambda())
+    ask = lambda: call(onemap, "/commutes", **{"from": HOME, "to": "1.31,103.81", "leave": MORNING})[0]
+    assert ask() == 200 and not invoked, "nothing to ask when run locally"
+    onemap.SCHOOLS_FUNCTION = "schools"
+    assert ask() == ask() == 200
+    assert [(i["FunctionName"], i["InvocationType"]) for i in invoked] == [("schools", "Event")]
+
+
+# ---- the school list: build/schoolsfn.py, and tools/update_schools.py around it
 
 HEADER = ("School Name,Url Address,Address,Postal Code,Telephone No,Email Address,Mrt Desc,Bus Desc,Principal Name,First Vp Name,Type Code,"
           "Nature Code,Session Code,Mainlevel Code,Sap Ind,Autonomous Ind,Gifted Ind,Ip Ind,Mothertongue1 Code,Mothertongue2 Code,Mothertongue3 Code")
@@ -97,10 +130,10 @@ ROWS = [
 @pytest.fixture
 def tool(monkeypatch, tmp_path):
     module = load_module(ROOT / "tools" / "update_schools.py", "update_schools_under_test")
-    monkeypatch.setattr(module, "LEAST", 2)
+    module.made = sys.modules["schoolsfn"]
+    monkeypatch.setattr(module.made, "LEAST", 2)
     monkeypatch.setattr(module, "OUT", tmp_path / "schools.json")
-    monkeypatch.setattr(module.time, "sleep", lambda s: None)
-    monkeypatch.setattr(module.subprocess, "run", lambda *a, **k: None)
+    monkeypatch.setattr(module.made.time, "sleep", lambda s: None)
     monkeypatch.setattr(module, "load_dotenv", lambda path: None)
     monkeypatch.setenv("ONEMAP_EMAIL", "someone@example.com")
     monkeypatch.setenv("ONEMAP_PASSWORD", "made-up")
@@ -123,8 +156,8 @@ def run(tool, monkeypatch, *args):
 
 def test_school_list_has_what_the_page_shows_and_no_staff_names(tool, monkeypatch):
     asked = []
-    monkeypatch.setattr(tool, "login", lambda: "token")
-    monkeypatch.setattr(tool, "position", lambda postal, token: asked.append(postal) or (1.3, 103.8))
+    monkeypatch.setattr(tool.made, "login", lambda email, password: "token")
+    monkeypatch.setattr(tool.made, "position", lambda postal, token: asked.append(postal) or (1.3, 103.8))
     data = run(tool, monkeypatch)
     one, two = data["schools"][:2]
     assert one["name"] == "Example Primary School" and one["postal"] == "010001" and one["levels"] == ["primary"]
@@ -142,34 +175,112 @@ def test_levels(tool):
     for code, expected in {"PRIMARY": ["primary"], "SECONDARY (S1-S5)": ["secondary"], "SECONDARY (S1-S4)": ["secondary"], "JUNIOR COLLEGE": ["jc"],
                            "CENTRALISED INSTITUTE": ["jc"], "MIXED LEVEL (P1-S4)": ["primary", "secondary"], "MIXED LEVEL (S1-JC2)": ["secondary", "jc"],
                            "MIXED LEVEL (P1-JC2)": ["primary", "secondary", "jc"]}.items():
-        assert tool.levels(code) == expected
+        assert tool.made.levels(code) == expected
     with pytest.raises(ValueError):
-        tool.levels("SOMETHING NEW")
+        tool.made.levels("SOMETHING NEW")
 
 
 def test_position_wants_the_same_postal_code(tool, monkeypatch):
     place = {"POSTAL": "100001", "LATITUDE": "1.3000001", "LONGITUDE": "103.8"}
-    monkeypatch.setattr(tool, "fetch", lambda url, data=None, headers=None: json.dumps({"results": [{**place, "POSTAL": "999999"}, place]}).encode())
-    assert tool.position("100001", "t") == (1.3, 103.8)
-    assert tool.position("100002", "t") is None
+    monkeypatch.setattr(tool.made, "fetch", lambda url, data=None, headers=None: json.dumps({"results": [{**place, "POSTAL": "999999"}, place]}).encode())
+    assert tool.made.position("100001", "t") == (1.3, 103.8)
+    assert tool.made.position("100002", "t") is None
 
 
 def test_nothing_is_changed_when_the_list_is_cut_short_or_places_are_missing(tool, monkeypatch):
-    monkeypatch.setattr(tool, "login", lambda: "token")
-    monkeypatch.setattr(tool, "position", lambda postal, token: None)
-    monkeypatch.setattr(tool, "LEAST", 300)
+    monkeypatch.setattr(tool.made, "login", lambda email, password: "token")
+    monkeypatch.setattr(tool.made, "position", lambda postal, token: None)
+    monkeypatch.setattr(tool.made, "LEAST", 300)
     with pytest.raises(SystemExit, match="cut short"):
         run(tool, monkeypatch)
     assert not tool.OUT.exists()
 
 
+class Cloud:
+    """boto3's S3 and Parameter Store, and cfnresponse, as far as the function uses them"""
+
+    def __init__(self):
+        self.stored, self.age, self.log = None, 0, []
+
+    def client(self, service):
+        return self
+
+    def get_object(self, Bucket, Key):
+        if self.stored is None:
+            raise RuntimeError("AccessDenied")
+        return {"Body": io.BytesIO(self.stored), "LastModified": datetime.now(timezone.utc) - timedelta(days=self.age)}
+
+    def put_object(self, Bucket, Key, Body, ContentType, CacheControl):
+        self.log.append(f"put {Bucket}/{Key}")
+        self.stored, self.age = Body, 0
+
+    def delete_object(self, Bucket, Key):
+        self.log.append(f"delete {Bucket}/{Key}")
+
+    def get_parameter(self, Name, WithDecryption):
+        return {"Parameter": {"Value": Name}}
+
+    def send(self, event, context, status, data, physical_id, reason=None):
+        self.log.append(status)
+
+
+@pytest.fixture
+def cloud(tool, monkeypatch):
+    fake = Cloud()
+    monkeypatch.setitem(sys.modules, "boto3", types.SimpleNamespace(client=fake.client))
+    monkeypatch.setitem(sys.modules, "cfnresponse", fake)
+    monkeypatch.setenv("WEB_BUCKET", "web")
+    monkeypatch.setenv("ONEMAP_PARAM_PREFIX", "/onemap")
+    fake.logins, fake.downloads = [], []
+    lists = tool.from_folder(tool.folder)
+    monkeypatch.setattr(tool.made, "get_lists", lambda: fake.downloads.append(1) or lists)
+    monkeypatch.setattr(tool.made, "login", lambda *login: fake.logins.append(login) or "token")
+    monkeypatch.setattr(tool.made, "position", lambda postal, token: (1.3, 103.8))
+    return fake
+
+
+def test_the_first_deployment_makes_the_list_after_answering(tool, cloud):
+    tool.made.handler({"RequestType": "Create"}, None)
+    assert cloud.log == ["SUCCESS", "put web/bus/schools.json"]
+    assert len(json.loads(cloud.stored)["schools"]) == 7
+    assert cloud.logins == [("/onemap-email", "/onemap-password")]
+
+
+def test_a_fresh_list_is_kept_through_deployments_and_searches(tool, cloud):
+    tool.made.handler({"RequestType": "Create"}, None)
+    cloud.age = 29
+    tool.made.handler({"RequestType": "Update", "PhysicalResourceId": "x"}, None)
+    tool.made.handler({}, None)
+    assert len(cloud.downloads) == 1
+    cloud.age = 30
+    tool.made.handler({}, None)
+    assert len(cloud.downloads) == 2 and len(cloud.logins) == 1, "positions it has are not asked for again"
+    tool.made.FORMAT += 1
+    try:
+        tool.made.handler({"RequestType": "Update", "PhysicalResourceId": "x"}, None)
+    finally:
+        tool.made.FORMAT -= 1
+    assert len(cloud.downloads) == 3, "a list of another format is made again at once"
+
+
+def test_a_failure_keeps_the_old_list_and_a_deployment_still_succeeds(tool, cloud, monkeypatch):
+    tool.made.handler({"RequestType": "Create"}, None)
+    before, cloud.age, cloud.log = cloud.stored, 40, []
+
+    def broken():
+        raise OSError("data.gov.sg is down")
+
+    monkeypatch.setattr(tool.made, "get_lists", broken)
+    with pytest.raises(OSError):             # so that Lambda tries again
+        tool.made.handler({"RequestType": "Update", "PhysicalResourceId": "x"}, None)
+    assert cloud.log == ["SUCCESS"] and cloud.stored == before
+    tool.made.handler({"RequestType": "Delete", "PhysicalResourceId": "x"}, None)
+    assert cloud.log == ["SUCCESS", "delete web/bus/schools.json", "SUCCESS"]
+
+
 # ---- what is in the repo
 
-def test_no_figures_in_the_repo_and_the_prompt_is_the_same_in_the_guide():
-    schools = json.loads((ROOT / "schools.json").read_text())
-    shown = {"name", "levels", "address", "postal", "url", "phone", "email", "type", "nature", "session", "tags", "languages", "mrt", "buses",
-             "programmes", "ccas", "lat", "lon"}
-    assert all(set(s) <= shown for s in schools["schools"]), "schools.json has fields that the page does not show"
+def test_the_figures_prompt_is_the_same_in_the_guide():
     page = (ROOT / "school-finder.html").read_text()
     prompt = re.search(r"const FIGURES_PROMPT = `(.*?)`;", page, re.S).group(1)
     assert prompt.strip() in (ROOT / "docs" / "school-figures.md").read_text()
