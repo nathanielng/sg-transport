@@ -13,6 +13,8 @@ app makes its own list, with the same code (schoolsfn.py).
   General information of schools   https://data.gov.sg/datasets/d_688b934f82c1059ed0a6993d2a829089/view
   Co-curricular activities (CCAs)  https://data.gov.sg/datasets/d_9aba12b5527843afb0b2e8e4ed6ac6bd/view
   MOE Programmes                   https://data.gov.sg/datasets/d_b0697d22a7837a4eddf72efb66a36fc2/view
+  Subjects Offered                 https://data.gov.sg/datasets/d_f1d144e423570c9d84dbc5102c2e664d/view
+  School Distinctive Programmes    https://data.gov.sg/datasets/d_db1faeea02c646fa3abccfa5aba99214/view
 
 Map positions come from OneMap, which needs ONEMAP_EMAIL and ONEMAP_PASSWORD in .env. The first run takes a few minutes.
 Later ones ask only about new postal codes; --all asks for every one afresh.
@@ -32,8 +34,8 @@ OUT = HERE / "schools.json"
 
 
 def from_folder(folder):
-    files = [schoolsfn.read_csv(path.read_text(encoding="utf-8-sig")) for path in sorted(folder.glob("*.csv"))]
-    out = {name: next((rows for rows in files if rows and column in rows[0]), None) for name, (_, column) in schoolsfn.LISTS.items()}
+    files = [schoolsfn.read_csv(schoolsfn.as_text(path.read_bytes())) for path in sorted(folder.glob("*.csv"))]
+    out = {name: next((rows for rows in files if rows and column in rows[0]), None) for name, (_, column, _) in schoolsfn.LISTS.items()}
     missing = [name for name, rows in out.items() if rows is None]
     if missing:
         raise ValueError(f"no CSV file in {folder} looks like MOE's list of: {', '.join(missing)}")
@@ -49,7 +51,7 @@ def sign_in():
 
 def main():
     parser = argparse.ArgumentParser(description="Make schools.json for the school finder")
-    parser.add_argument("--folder", type=Path, help="where MOE's three CSV files are, if you downloaded them by hand")
+    parser.add_argument("--folder", type=Path, help="where MOE's five CSV files are, if you downloaded them by hand")
     parser.add_argument("--all", action="store_true", help="look up every position again")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")

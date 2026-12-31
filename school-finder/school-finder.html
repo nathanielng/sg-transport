@@ -62,6 +62,7 @@
     header { margin-bottom: 0.5rem; }
     h1 { font-size: 1rem; }
     .types, .levels { width: 100%; }
+    .types span { padding: 0.5rem 0.4rem; }
     .controls { gap: 0.5rem; }
     .controls input, .controls select { padding: 0.4rem; }
     .leave { width: 100%; }
@@ -96,6 +97,21 @@
   .more dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 0.8rem; margin: 0.4rem 0 0; }
   .more dt { color: var(--text-muted); }
   .more dd { margin: 0; }
+  .more details { margin-top: 0.6rem; border-top: 1px solid var(--border); padding-top: 0.5rem; }
+  .more summary { cursor: pointer; font-weight: 600; padding: 0.25rem 0; }
+  .more details > dl { margin-top: 0.3rem; }
+  .facts { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.3rem; }
+  .facts span, .chosen button { padding: 0.15rem 0.55rem; border-radius: 1rem; background: var(--chip); font-size: 0.85rem; }
+  .badges { font-size: 0.8rem; color: var(--text-muted); }
+  mark { background: var(--svc-bg); color: var(--svc); border-radius: 0.2rem; padding: 0 0.15rem; }
+  .filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.2rem), 1fr)); gap: 0.6rem 0.9rem; margin-top: 0.7rem; }
+  .filter-grid label { display: grid; gap: 0.2rem; font-size: 0.85rem; color: var(--text-muted); }
+  .filter-grid select, .filter-grid input { width: 100%; color: var(--text); }
+  #filters { margin: 0.7rem 0; }
+  #filters .count { font-weight: 400; }
+  .chosen { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-top: 0.6rem; }
+  .chosen button { min-height: 2.2rem; background: var(--svc-bg); color: var(--svc); font-weight: 600; }
+  .chosen button.quiet { background: var(--toggle-bg); color: var(--toggle-text); font-weight: 400; }
   .links { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; }
   .links a { padding: 0.3rem 0; font-weight: 600; }
   .show-more { font-size: 0.9rem; }
@@ -138,6 +154,12 @@
     <div class="leave" id="leave"><label>Leave <input id="leave-time" type="time" value="06:45" required aria-label="Leave at" /></label>
       <input id="leave-date" type="date" required aria-label="On this date" /></div>
   </div>
+  <details class="panel" id="filters" hidden>
+    <summary>Filter schools <span id="filters-count" class="sub count"></span></summary>
+    <div class="filter-grid" id="filter-grid"></div>
+    <div id="filters-note" class="sub" role="status"></div>
+  </details>
+  <div id="chosen" class="chosen" hidden></div>
   <div id="status" class="sub" role="status"></div>
   <div id="found" hidden>
     <div id="map" aria-label="Map of the schools found"></div>
@@ -285,22 +307,78 @@ The text:
 `;
   // </figures>
 
+  // <filters>
+  // What a school offers, and which schools a set of filters leaves. Nothing here touches the page, so that it can be tested alone.
+  const unique = (list) => [...new Set(list)];
+  // {"Sports": ["Football", "Art and Crafts: Visual Arts"], ...}: the activity, and after a colon the school's own names for it
+  const ccasOf = (s, level) => (s.ccasBy ? s.ccasBy[level] || {} : Array.isArray(s.ccas) ? { CCAs: s.ccas } : s.ccas || {});
+  const allCcas = (s, level) => Object.values(ccasOf(s, level)).flat();
+  const activity = (cca) => cca.split(": ")[0];
+  const subjectsOf = (s, names) => (s.subjects || []).map((i) => names[i]).filter(Boolean);
+  const forLevel = (list, level) => (list || []).filter(([, , only]) => !only || only === level);
+  // Each kind of filter: its label, whether several can be chosen, and what a school has of it
+  const FILTERS = {
+    cca: { label: "CCA", many: true, typed: true, of: (s, level) => allCcas(s, level) },
+    subject: { label: "Subject", many: true, typed: true, of: (s, level, names) => subjectsOf(s, names) },
+    programme: { label: "Programme", many: true, of: (s) => [...(s.tags || []), ...(s.programmes || [])] },
+    alp: { label: "Applied Learning area", of: (s, level) => forLevel(s.alp, level).map(([area]) => area).filter(Boolean) },
+    llp: { label: "Learning for Life area", of: (s, level) => forLevel(s.llp, level).map(([area]) => area).filter(Boolean) },
+    nature: { label: "Boys, girls or co-ed", of: (s) => [s.nature].filter(Boolean) },
+    type: { label: "School type", of: (s) => [s.type].filter(Boolean) } };
+  const lower = (t) => t.toLowerCase();
+  // A choice is a full name, or {part: "robot"} for anything with those letters in it
+  const meets = (id, choice, value) => (choice.part ? lower(value).includes(lower(choice.part)) : lower(id === "cca" ? activity(value) : value) === lower(choice));
+  const chosenCount = (chosen) => Object.values(chosen || {}).reduce((n, list) => n + list.length, 0);
+  // Every choice has to be met: a school with Football and Robotics, not either
+  const passes = (s, level, chosen, names) => Object.entries(chosen || {}).every(([id, list]) => !list.length || !FILTERS[id] || ((has) =>
+    list.every((choice) => has.some((v) => meets(id, choice, v))))(FILTERS[id].of(s, level, names)));
+  // {value: how many of these schools have it}, by name
+  function choices(id, schools, levels, names) {
+    const count = new Map();
+    schools.forEach((s) => unique(levels.filter((l) => s.levels.includes(l)).flatMap((l) => FILTERS[id].of(s, l, names)).map((v) => (id === "cca" ? activity(v) : v)))
+      .forEach((v) => count.set(v, (count.get(v) || 0) + 1)));
+    return [...count].sort(([a], [b]) => a.localeCompare(b));
+  }
+  // What someone typed: a full name if it is one, else part of one, else null
+  function readChoice(id, text, schools, levels, names) {
+    const t = lower(text.trim()), all = choices(id, schools, levels, names).map(([v]) => v), exact = all.find((v) => lower(v) === t);
+    if (exact || !t) return exact || null;
+    const some = schools.some((s) => levels.some((l) => s.levels.includes(l) && FILTERS[id].of(s, l, names).some((v) => lower(v).includes(t))));
+    return some ? { part: text.trim() } : null;
+  }
+  // The groups that a school's subjects are shown in. The first that fits.
+  const SUBJECT_GROUPS = [["Languages", /language|bahasa|^higher (chinese|malay|tamil)|translation|linguistics/i],
+    ["Humanities", /humanities|history|geograph|literature|social studies|economics|studies in|general (paper|studies)|knowledge and inquiry|geopolitics|culture|philosophy/i],
+    ["Mathematics and science", /math|scien|physics|chemistry|biology|biotech|comput|electronic|electrical|robotic|statistic|semiconductor|engineering|digital/i],
+    ["Arts, business and applied", /./]];
+  function groupSubjects(list) {
+    const out = {};
+    list.forEach((v) => { const g = SUBJECT_GROUPS.find(([, re]) => re.test(v))[0]; (out[g] = out[g] || []).push(v); });
+    return SUBJECT_GROUPS.map(([g]) => [g, out[g]]).filter(([, l]) => l);
+  }
+  // </filters>
+
   // ---- storage. Private browsing or a full disk must not stop the page.
   const load = (key, other) => { try { return JSON.parse(localStorage.getItem(key)) || other; } catch { return other; } };
   const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; } };
 
   const state = { schools: [], home: null, seq: 0, open: null, showing: {}, times: {}, asking: {}, problems: {}, kinds: {}, course: "",
-    type: "primary", tertiary: ["jc", "polytechnic"], levels: [], by: "transit", sort: "time", figures: [] };
+    type: "primary", tertiary: ["jc", "polytechnic"], levels: [], by: "transit", sort: "time", figures: [], subjects: [], filters: {}, folded: {} };
   const settings = load(SETTINGS_KEY, {});
   if (Object.hasOwn(TYPES, settings.type)) state.type = settings.type;
   const kept = Array.isArray(settings.tertiary) ? TYPES.tertiary[1].filter((l) => settings.tertiary.includes(l)) : [];
   if (kept.length) state.tertiary = kept;
   const setLevels = () => (state.levels = state.type === "tertiary" ? state.tertiary : TYPES[state.type][1]);
   setLevels();
+  // only filters of a shape that can be used
+  Object.keys(TYPES).forEach((type) => {
+    const saved = (settings.filters && settings.filters[type]) || {};
+    state.filters[type] = Object.fromEntries(Object.keys(FILTERS).map((id) => [id, (Array.isArray(saved[id]) ? saved[id] : []).filter((c) => (typeof c === "string" && c) || (c && typeof c.part === "string" && c.part))]));
+  });
   if (settings.by === "drive") state.by = "drive";
   if (["time", "far", "figure"].includes(settings.sort)) state.sort = settings.sort;
   if (/^\d\d:\d\d$/.test(settings.leave || "")) $("leave-time").value = settings.leave;
-  const saveSettings = () => store(SETTINGS_KEY, { type: state.type, tertiary: state.tertiary, by: state.by, sort: state.sort, leave: $("leave-time").value });
+  const saveSettings = () => store(SETTINGS_KEY, { type: state.type, tertiary: state.tertiary, by: state.by, sort: state.sort, leave: $("leave-time").value, filters: state.filters });
 
   // A Wednesday, as public holidays often fall on or move to a Monday
   function nextWednesday(from) {
@@ -367,7 +445,9 @@ The text:
   // ---- travel times. Each is kept in the browser for two weeks, as the same trip at the same time seldom changes.
   const spot = (p) => `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`;
   const timeKey = (s) => `${spot(state.home)}|${spot(s)}|${state.by === "drive" ? "drive" : leaving()}`;      // driving times are for no time of day
-  const nearest = (level) => state.schools.filter((s) => s.levels.includes(level)).sort((a, b) => a.away - b.away).slice(0, state.showing[level] || EACH);
+  // MOE's lists say nothing of polytechnics, so filters leave those alone
+  const matching = (level) => state.schools.filter((s) => s.levels.includes(level) && (level === "polytechnic" || passes(s, level, state.filters[state.type], state.subjects)));
+  const nearest = (level) => matching(level).sort((a, b) => a.away - b.away).slice(0, state.showing[level] || EACH);
   function keepTimes() {
     const recent = Object.entries(state.times).filter(([, t]) => Date.now() - t.at < TIMES_DAYS * 86400000).sort((a, b) => b[1].at - a[1].at).slice(0, TIMES_MAX);
     state.times = Object.fromEntries(recent);
@@ -456,37 +536,58 @@ The text:
   const DRIVE_NOTE = "OneMap's estimate, not for any time of day. Allow more for morning traffic and for stopping.";
   const trafficUrl = (s) => `https://www.google.com/maps/dir/?${new URLSearchParams({ api: 1, origin: spot(state.home), destination: spot(s), travelmode: "driving" })}`;
   const row = (name, html) => (html ? `<dt>${name}</dt><dd>${html}</dd>` : "");
-  function detail(s, t) {
+  // One of the parts of a school that folds. It stays as you left it, for the next school too.
+  const FOLDED = { subjects: true };
+  function part(id, title, html) {
+    const open = !(id in state.folded ? state.folded[id] : FOLDED[id]);
+    return html ? `<details data-part="${id}"${open ? " open" : ""}><summary>${title}</summary>${html}</details>` : "";
+  }
+  // Names in a line, with those that a filter asks for marked
+  const marked = (id, list) => list.map((v) => { const t = esc(v); return state.filters[state.type][id].some((c) => meets(id, c, v)) ? `<mark>${t}</mark>` : t; }).join(", ");
+  const programmeText = (list) => list.map(([area, title]) => `${title}${area ? ` (${area})` : ""}`);
+  function offers(s, level) {
+    const ccas = Object.entries(ccasOf(s, level)), subjects = subjectsOf(s, state.subjects), alp = forLevel(s.alp, level), llp = forLevel(s.llp, level);
+    const mixed = s.levels.length > 1;
+    return part("programmes", "Programmes", alp.length || llp.length || s.programmes ? `<dl>${row("Applied Learning", esc(programmeText(alp).join("; ")))}${row("Learning for Life", esc(programmeText(llp).join("; ")))}${row("MOE", marked("programme", s.programmes || []))}</dl>` : "") +
+      part("ccas", `CCAs (${allCcas(s, level).length})`, ccas.length ? `<dl>${ccas.map(([kind, list]) => row(esc(kind), marked("cca", list))).join("")}</dl>${mixed && !s.ccasBy ? '<div class="sub">For all the levels it teaches.</div>' : ""}` : "") +
+      part("subjects", `Subjects (${subjects.length})`, subjects.length ? `<dl>${groupSubjects(subjects).map(([g, list]) => row(g, marked("subject", list))).join("")}</dl>${mixed ? '<div class="sub">For all the levels it teaches: MOE\'s list doesn\'t tell them apart.</div>' : ""}` : "");
+  }
+  function detail(s, t, level) {
     const trip = t && t.trip, figures = figuresOf(s);
     const moe = s.levels.includes("polytechnic") ? link("https://www.moe.gov.sg/coursefinder", "MOE CourseFinder") : link("https://www.moe.gov.sg/schoolfinder", "MOE SchoolFinder");
+    const facts = [s.type, s.nature, s.session, ...(s.tags || [])].filter(Boolean);
     return `<div class="more">
+      ${facts.length ? `<div class="facts">${facts.map((f) => `<span>${esc(f)}</span>`).join("")}</div>` : ""}
       <div class="links">${safeUrl(s.url) ? link(s.url, "School website") : ""}${moe}${s.levels.includes("primary") ? link("https://www.onemap.gov.sg/school", "Official P1 distance check (OneMap)") : ""}</div>
       ${state.by === "drive" ? `<h3>Driving there</h3>${trip ? `<div>${minutes(trip.duration)}, ${roadText(trip)}</div>` : ""}<div class="sub">${DRIVE_NOTE}</div><div class="links">${link(trafficUrl(s), "Traffic now on Google Maps")}</div>` : trip ? `<h3>Getting there, ${esc(leavingText())}</h3><ol>${trip.legs.map((l, i) => `<li>${esc(legText(l, i, trip.legs))}</li>`).join("")}</ol>
         <div class="sub">${t.by === "own" ? "Our estimate, from bus frequencies and distances." : "From OneMap's timetables."} Includes waiting.</div>` : ""}
       ${figures.length ? `<h3>Your imported figures</h3><ul>${figures.sort((a, b) => b.year - a.year || kindName(a).localeCompare(kindName(b))).slice(0, 60).map((f) => `<li>${esc(figureText(f))}</li>`).join("")}</ul>${figures.length > 60 ? `<div class="sub">and ${figures.length - 60} more</div>` : ""}
         <div class="sub">Past figures are a guide. Meeting one does not guarantee a place.</div>` : ""}
-      <h3>About the school</h3>
-      <dl>${row("Address", esc(`${s.address}, Singapore ${s.postal}`))}
+      ${offers(s, level)}
+      ${part("contact", "Contact and location", `<dl>${row("Address", esc(`${s.address}, Singapore ${s.postal}`))}
         ${row("Phone", s.phone ? `<a href="tel:+65${esc(s.phone.replace(/\D/g, ""))}">${esc(s.phone)}</a>` : "")}
         ${row("Email", s.email ? `<a href="mailto:${esc(s.email)}">${esc(s.email)}</a>` : "")}
-        ${row("Type", esc([s.type, s.nature, s.session].filter(Boolean).join(" · ")))}
-        ${row("Also", esc([...(s.tags || []), ...(s.programmes || [])].join(", ")))}
         ${row("Mother tongue", esc((s.languages || []).join(", ")))}
-        ${row("Nearest MRT", esc(s.mrt || ""))}${row("Buses", esc(s.buses || ""))}
-        ${row("CCAs", esc((s.ccas || []).join(", ")))}</dl></div>`;
+        ${row("Nearest MRT", esc(s.mrt || ""))}${row("Buses", esc(s.buses || ""))}</dl>`)}</div>`;
   }
   const leavingText = () => {
     const d = new Date(`${leaving()}:00`);
     return isNaN(d) ? "" : `leaving ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}, ${d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}`;
   };
+  // What sets a school apart, in its row
+  const SHORT = { "Integrated Programme": "IP", "Gifted Education Programme": "GEP" };
+  function badges(s) {
+    const list = [["Boys", "Girls"].includes(s.nature) ? `${s.nature} only` : "", ...(s.tags || []).map((t) => SHORT[t] || t)].filter(Boolean);
+    return list.length ? `<div class="badges">${esc(list.join(" · "))}</div>` : "";
+  }
   function schoolRow(s, level) {
     const t = state.times[timeKey(s)], open = state.open === `${level}|${s.id}`;
     const time = t ? (t.trip ? `${t.by === "own" ? "~" : ""}${minutes(t.trip.duration)}` : "no route") : state.asking[level] ? "…" : "–";
     const strip = !(t && t.trip) ? "" : state.by === "drive" ? `<div class="strip">${roadText(t.trip)}</div>` : `<div class="strip">${t.trip.legs.map(legChip).join("<span>›</span>")}</div>`;
     return `<li class="school${open ? " open" : ""}" data-school="${s.id}" data-level="${level}">
       <button type="button" class="top" aria-expanded="${open}"><span class="name">${esc(s.name)}</span><span class="time">${time}</span>
-        <span>${strip}${shownFigures(s, level).map((f) => `<div class="figure">${esc(figureText(f))}</div>`).join("")}</span><span class="sub away">${awayText(s.away)} away</span></button>
-      ${open ? detail(s, t) : ""}</li>`;
+        <span>${strip}${badges(s)}${shownFigures(s, level).map((f) => `<div class="figure">${esc(figureText(f))}</div>`).join("")}</span><span class="sub away">${awayText(s.away)} away</span></button>
+      ${open ? detail(s, t, level) : ""}</li>`;
   }
   function ordered(level) {
     const seconds = (s) => { const t = state.times[timeKey(s)]; return t && t.trip ? t.trip.duration : Infinity; };
@@ -500,10 +601,13 @@ The text:
     if (level === "primary") notes.push(`Distances here are straight lines to a map point, not the home-school distance that MOE uses for P1 registration. ${link("https://www.onemap.gov.sg/school", "Check the official one on OneMap")}.`);
     if (level === "jc" && state.schools.some((s) => s.levels.includes("jc") && figuresOf(s, "jc").some((f) => f.scale === "L1R5"))) notes.push("From 2028 entry JCs use L1R4, so L1R5 cut-offs will not compare with it.");
     if (state.sort === "figure" && !kindsFor(level).length) notes.push('No figures for this level yet: see "Cut-offs and Primary 1 demand" below. Shown nearest first.');
+    const filtered = chosenCount(state.filters[state.type]);
+    if (filtered && level === "polytechnic") notes.push("Filters don't apply here, as MOE's lists don't cover polytechnics.");
+    else if (filtered) notes.push(`${matching(level).length} of ${state.schools.filter((s) => s.levels.includes(level)).length} schools match your filters.`);
     return notes.length ? `<div class="sub level-note">${notes.join(" ")}</div>` : "";
   }
   function levelSection(level) {
-    const all = state.schools.filter((s) => s.levels.includes(level)).length, list = ordered(level), kinds = kindsFor(level);
+    const all = matching(level).length, list = ordered(level), kinds = kindsFor(level);
     if (level !== "polytechnic" && kinds.length && !kinds.some(([k]) => k === state.kinds[level])) state.kinds[level] = kinds[0][0];
     const pick = !kinds.length ? "" : level === "polytechnic"
       ? `<label>Course <input type="search" data-course value="${esc(state.course)}" placeholder="e.g. nursing" /></label>`
@@ -511,13 +615,53 @@ The text:
     const problem = state.problems[level] ? `<div class="sub">${esc(state.problems[level])} <button type="button" class="quiet" data-retry>Try again</button></div>` : "";
     return `<section class="level" data-section="${level}"><div class="level-head"><span class="dot" style="background:${LEVELS[level].colour}">${LEVELS[level].letter}</span><h2>${LEVELS[level].name}</h2>${pick}</div>
       ${levelNote(level)}${problem}<ul>${list.map((s) => schoolRow(s, level)).join("")}</ul>
+      ${!list.length && all === 0 ? '<p class="sub">No school matches all of these. Remove a filter to see more.</p>' : ""}
       ${list.length < all ? `<button type="button" class="quiet show-more" data-more="${level}">Show ${Math.min(EACH, all - list.length)} more, further away</button>` : ""}</section>`;
+  }
+  function renderFilters() {
+    const chosen = state.filters[state.type], schools = state.schools.filter((s) => s.levels.some((l) => state.levels.includes(l) && l !== "polytechnic")), n = chosenCount(chosen);
+    $("filters").hidden = !schools.length;
+    $("filters-count").textContent = n ? `(${n} chosen)` : "by CCA, subject, programme or type";
+    $("chosen").hidden = !n || !schools.length;
+    $("chosen").innerHTML = Object.entries(chosen).flatMap(([id, list]) => list.map((c, i) => { const name = c.part ? `“${c.part}”` : c; return `<button type="button" data-drop="${id}" data-at="${i}" aria-label="Remove ${esc(name)}">${esc(name)} ✕</button>`; })).join("") + '<button type="button" class="quiet" data-drop-all>Clear all</button>';
+    // The boxes are written only when what is in them changes, so that typing is not disturbed
+    const key = [state.type, state.levels.join(), state.schools.length, JSON.stringify(chosen)].join("|");
+    if (key === state.filterKey) return;
+    state.filterKey = key;
+    $("filter-grid").innerHTML = Object.entries(FILTERS).map(([id, f]) => {
+      const all = choices(id, schools, state.levels, state.subjects);
+      if (!all.length || (all.length === 1 && !f.typed)) return "";
+      const used = new Set(chosen[id].map((c) => c.part || c));
+      const options = all.filter(([v]) => !used.has(v)).map(([v, count]) => (f.typed ? `<option value="${esc(v)}">${count} school${count === 1 ? "" : "s"}</option>` : `<option value="${esc(v)}">${esc(v)} (${count})</option>`)).join("");
+      return f.typed ? `<label>${f.label}<input type="text" list="list-${id}" data-filter="${id}" placeholder="${id === "cca" ? "e.g. choir" : "e.g. computing"}" autocomplete="off" enterkeyhint="done" /><datalist id="list-${id}">${options}</datalist></label>`
+        : `<label>${f.label}<select data-filter="${id}"><option value="">${!f.many && chosen[id].length ? esc(chosen[id][0]) : "Any"}</option>${options}</select></label>`;
+    }).join("");
+  }
+  function changeFilters() {
+    state.open = null;
+    state.showing = {};
+    saveSettings();
+    render();
+    if (state.home) { drawMap(true); askTimes(); }
+  }
+  function choose(box) {
+    const id = box.dataset.filter, chosen = state.filters[state.type], text = box.value.trim();
+    $("filters-note").textContent = "";
+    if (!text) return;
+    const choice = readChoice(id, text, state.schools, state.levels, state.subjects);
+    if (!choice) return ($("filters-note").textContent = `No school of this type lists “${text}”.`);
+    const same = (c) => lower(c.part || c) === lower(choice.part || choice);
+    chosen[id] = FILTERS[id].many ? [...chosen[id].filter((c) => !same(c)), choice] : [choice];
+    changeFilters();
+    const again = $("filter-grid").querySelector(`[data-filter="${id}"]`);
+    if (again) again.focus({ preventScroll: true });
   }
   function render() {
     document.querySelectorAll("[name=type]").forEach((r) => (r.checked = r.value === state.type));
     $("leave").hidden = state.by === "drive";
     $("levels").hidden = state.type !== "tertiary";
     $("levels").innerHTML = TYPES.tertiary[1].map((id) => `<button type="button" data-toggle="${id}" aria-pressed="${state.tertiary.includes(id)}"><span class="dot" style="background:${LEVELS[id].colour}">${LEVELS[id].letter}</span>${LEVELS[id].name}</button>`).join("");
+    renderFilters();
     $("found").hidden = !state.home;
     if (!state.home) return;
     // keep the focus, and the caret in the course box, as the list is written afresh
@@ -646,6 +790,19 @@ The text:
     render();
     if (state.home) { drawMap(true); askTimes(); }
   });
+  $("filter-grid").addEventListener("change", (e) => { if (e.target.matches("[data-filter]")) choose(e.target); });
+  // picking a suggestion, which not every browser reports as a change straight away
+  $("filter-grid").addEventListener("input", (e) => { if (e.target.matches("input") && (!e.inputType || e.inputType === "insertReplacementText")) choose(e.target); });
+  $("filter-grid").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("input")) { e.preventDefault(); choose(e.target); } });
+  $("chosen").addEventListener("click", (e) => {
+    const b = e.target.closest("button"), chosen = state.filters[state.type];
+    if (!b) return;
+    if (b.dataset.drop) chosen[b.dataset.drop].splice(Number(b.dataset.at), 1);
+    else Object.keys(chosen).forEach((id) => (chosen[id] = []));
+    changeFilters();
+  });
+  // toggle doesn't bubble, so it is caught on the way down
+  $("lists").addEventListener("toggle", (e) => { if (e.target.dataset && e.target.dataset.part) state.folded[e.target.dataset.part] = !e.target.open; }, true);
   $("by").value = state.by;
   $("by").addEventListener("change", () => { state.by = $("by").value; saveSettings(); if (state.home) restart(); else render(); });
   $("sort").value = state.sort;
@@ -686,9 +843,10 @@ The text:
       if (res.status === 403 || res.status === 404) throw Object.assign(new Error("missing"), { missing: true });
       if (!res.ok) throw new Error(`error ${res.status}`);
       const data = await res.json();
+      state.subjects = Array.isArray(data.subjects) ? data.subjects : [];
       state.schools = data.schools.map((s, id) => ({ ...s, id }));
       if (state.schools.length) {
-        $("credits").innerHTML = `Contains information from General information of schools, Co-curricular activities and MOE Programmes (Ministry of Education) and map positions from OneMap (Singapore Land Authority), accessed on ${esc(data.fetched)} from ${link("https://data.gov.sg/collections/457/view", "data.gov.sg")} and ${link("https://www.onemap.gov.sg", "OneMap")}, made available under the terms of the ${link("https://data.gov.sg/open-data-licence", "Singapore Open Data Licence version 1.0")}. Polytechnic details were added by hand. Not an official MOE service: check with the school or MOE before you decide.`;
+        $("credits").innerHTML = `Contains information from General information of schools, Co-curricular activities, Subjects Offered, MOE Programmes and School Distinctive Programmes (Ministry of Education) and map positions from OneMap (Singapore Land Authority), accessed on ${esc(data.fetched)} from ${link("https://data.gov.sg/collections/457/view", "data.gov.sg")} and ${link("https://www.onemap.gov.sg", "OneMap")}, made available under the terms of the ${link("https://data.gov.sg/open-data-licence", "Singapore Open Data Licence version 1.0")}. Polytechnic details were added by hand. Not an official MOE service: check with the school or MOE before you decide.`;
       }
     } catch (e) { say(e.missing ? "The school list isn't ready yet. After the first deployment it takes a few minutes, so reload the page then. Still missing? See School finder in the README." : `The school list didn't load (${e.message}). Reload the page to try again.`); }
     indexFigures();
