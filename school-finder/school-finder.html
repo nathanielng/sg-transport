@@ -122,6 +122,8 @@
   details.panel textarea { width: 100%; min-height: 8rem; font: 0.8rem/1.4 ui-monospace, monospace; }
   .buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.5rem 0; }
   #figures-note { white-space: pre-line; }
+  .ways { padding-left: 1.2em; }
+  .ways li { margin: .5em 0; }
   #figures-note.bad { color: var(--danger); }
   footer { margin-top: 1.5rem; }
   @media (min-width: 900px) {
@@ -168,27 +170,24 @@
 
   <details class="panel" id="figures">
     <summary>Cut-offs and Primary 1 demand <span id="figures-count" class="sub"></span></summary>
-    <p>This app comes without MOE's cut-offs. You copy the ones you want from MOE's pages, have an AI turn them into the app's format, and import them here. They stay in this browser and are not sent anywhere by this page.</p>
-    <ol>
-      <li>Open MOE's page and copy the text with the figures. You can copy several schools into one chat.
-        <ul>
-          <li><b>Secondary schools and JCs:</b> <a href="https://www.moe.gov.sg/schoolfinder" target="_blank" rel="noopener">SchoolFinder</a>, on each school's page</li>
-          <li><b>Polytechnic courses:</b> <a href="https://www.moe.gov.sg/coursefinder" target="_blank" rel="noopener">CourseFinder</a>, on each course's page</li>
-          <li><b>Primary schools:</b> <a href="https://www.moe.gov.sg/primary/p1-registration/past-vacancies-and-balloting-data" target="_blank" rel="noopener">past vacancies and balloting data</a></li>
-        </ul></li>
-      <li>Give any AI assistant this prompt, with what you copied under it. <button id="copy-prompt" class="quiet" type="button">Copy the prompt</button>
-        <details><summary>See the prompt</summary><textarea id="prompt" readonly aria-label="Prompt for an AI assistant"></textarea></details></li>
-      <li>Paste its answer here, or choose a file, and import it. Then check a few figures against MOE's page, as an AI can misread them.
-        <textarea id="figures-text" aria-label="Figures as JSON" placeholder='{"format": "sg-school-figures", …}'></textarea></li>
-    </ol>
+    <p>MOE's cut-offs don't come with this app, but it can read them from MOE's own file and pages. They stay in this browser and are not sent anywhere.</p>
+    <ul class="ways">
+      <li><b>JCs, MI and polytechnics, all at once:</b> download <a href="https://www.moe.gov.sg/media/files/post-secondary/2027-jae/240be16f-8870-4b37-821e-4ae50200285a.pdf" target="_blank" rel="noopener">MOE's list of JAE courses</a> (PDF, 2026 cut-offs), then choose it here. <button id="figures-pdf" type="button">Choose the PDF</button></li>
+      <li><b>Secondary schools you like, in one go:</b> in <a href="https://www.moe.gov.sg/schoolfinder/secondary%20school" target="_blank" rel="noopener">MOE's SchoolFinder</a>, enter your postal code and tap the heart on each school. Open <a href="https://www.moe.gov.sg/shortlist" target="_blank" rel="noopener">your MOE shortlist</a>, open "PSLE score ranges" on each, select the whole page, copy it, and paste it below.</li>
+      <li><b>Primary schools near you:</b> on <a href="https://www.moe.gov.sg/primary/p1-registration/past-vacancies-and-balloting-data" target="_blank" rel="noopener">MOE's balloting page</a>, enter your postal code and open the schools you want. Select the whole page, copy it, and paste it below.</li>
+    </ul>
+    <textarea id="figures-text" aria-label="Paste what you copied" placeholder="Paste here. No need to tidy it: the app picks out the figures."></textarea>
     <div class="buttons">
       <button id="figures-import" type="button">Import</button>
       <button id="figures-choose" class="quiet" type="button">Choose a file</button>
-      <input id="figures-file" type="file" accept=".json,application/json,text/plain" hidden />
+      <input id="figures-file" type="file" accept=".pdf,.json,application/pdf,application/json,text/plain" hidden />
       <button id="figures-export" class="quiet" type="button">Export</button>
       <button id="figures-clear" class="quiet" type="button">Clear</button>
     </div>
     <div id="figures-note" class="sub" role="status"></div>
+    <details><summary>Figures from anywhere else</summary>
+      <p>Give any AI assistant this prompt with the text under it, then paste its answer above. Check a few figures against the source, as an AI can misread them. <button id="copy-prompt" class="quiet" type="button">Copy the prompt</button></p>
+      <textarea id="prompt" readonly aria-label="Prompt for an AI assistant"></textarea></details>
     <p class="sub">Export keeps a copy, and moves your figures to another phone or computer. Browsers can clear a page's storage, Safari after a week without a visit. Importing again adds to what is here, and replaces a figure for the same school, year and group.</p>
   </details>
   <footer class="sub" id="credits"></footer>
@@ -229,7 +228,7 @@
   // The figures in some text, checked. Throws an Error that says what is wrong with which entry; nothing is half-imported.
   function readFigures(text, thisYear) {
     const body = String(text).replace(/^[\s\S]*?```(?:json)?\s*\n([\s\S]*?)```[\s\S]*$/i, "$1").trim();      // an AI often wraps its answer
-    if (!body) throw new Error("There is nothing to import. Paste the AI's answer first.");
+    if (!body) throw new Error("There is nothing to import. Paste what you copied first.");
     let data;
     try { data = JSON.parse(body); } catch (e) { throw new Error(`This is not valid JSON, so nothing was imported. Ask the AI for the JSON alone. (${e.message})`); }
     const list = Array.isArray(data) ? data : data && data.figures;
@@ -276,6 +275,100 @@
     }
     return `${f.scale} ${f.low === f.high ? f.low : `${f.low} to ${f.high}`} · ${f.group}${f.affiliated ? ", affiliated" : ""}, ${f.year}`;
   }
+  // ---- MOE's own pages and PDF, read without an AI
+  const CELL = /^(\d{1,2})(?:\([A-Z]\))?(?:\s*(?:[-\u2013]|to)\s*(\d{1,2})(?:\([A-Z]\))?)?$/;      // "8 - 11", or "7(D) - 11(M)" with Higher Chinese grades
+  const DASH = /^[-\u2013\u2014]$/;
+  // Text copied from SchoolFinder, a SchoolFinder shortlist or the P1 balloting page. known: the keys of the schools in the list.
+  // Browsers put a tab or a new line between cells, so every cell is a piece of its own. Gives what it could read, and the schools it could not.
+  function readCopied(text, known = new Set()) {
+    const bits = String(text).replace(/[\ue000-\uf8ff\u200b\ufeff]/g, "").replace(/\u00a0/g, " ").split(/[\t\r\n]+/).map((t) => t.trim()).filter(Boolean)
+      .flatMap((t) => { const row = t.match(/^(Posting Group [123]|Integrated Programme) (.*\d.*|[-\u2013 ]+)$/); return row ? [row[1], ...(row[2].match(/\d+(?:\(\w\))?\s*[-\u2013]\s*\d+(?:\(\w\))?|\d+|[-\u2013]/g) || [])] : [t]; });
+    const figures = [], unread = new Set(), isYear = (t) => /^20\d\d$/.test(t || "");
+    let school = "", years = [], year = 0, phase = "", got = {};
+    const number = (t) => (/^\d{1,4}$/.test(t || "") ? Number(t) : null);
+    const endPhase = () => {
+      if (phase && got.places != null && got.applicants != null) figures.push({ school, scale: "P1", year, group: phase, ...got });
+      else if (phase && (got.places != null || got.applicants != null)) unread.add(school);
+      phase = ""; got = {};
+    };
+    bits.forEach((t, i) => {
+      if (/^School code:/.test(t)) {
+        endPhase();
+        const near = bits.slice(Math.max(0, i - 6), i).reverse();
+        const address = near.findIndex((b) => /\bS\(?\d{6}\)?$/.test(b));
+        school = near.find((b) => known.has(schoolKey(b))) || (address >= 0 && near[address + 2]) || "";
+        years = [];
+      } else if (t === "Available vacancies" && isYear(bits[i - 1])) {
+        endPhase();
+        school = bits[i - 2] || ""; year = Number(bits[i - 1]);
+      } else if (isYear(t)) years = isYear(bits[i - 1]) ? [...years, Number(t)] : [Number(t)];
+      else if (/^(Posting Group [123]|Integrated Programme)$/.test(t) && years.length && school) {
+        const cells = bits.slice(i + 1, i + 1 + 2 * years.length).map((c) => (DASH.test(c) ? [] : CELL.exec(c)));      // affiliated, then not, for each year
+        if (cells.length < 2 * years.length || cells.includes(null)) return unread.add(school);
+        cells.forEach((c, k) => { if (c.length) figures.push({ school, scale: "PSLE", year: years[k >> 1], group: t.startsWith("I") ? "IP" : `PG${t.slice(-1)}`, low: Number(c[1]), high: Number(c[2] || c[1]), ...(k % 2 ? {} : { affiliated: true }) }); });
+      } else if (/^Phase [123]/.test(t) && t.length < 30 && year) { endPhase(); phase = t.slice(6); }
+      else if (phase && t === "Vacancies") got.places = number(bits[i + 1]);
+      else if (phase && t === "Applicants") got.applicants = number(bits[i + 1]);
+      else if (phase && /^Balloting: (Yes|No)$/.test(t)) got.ballot = t.endsWith("Yes");
+    });
+    endPhase();
+    return { figures, unread: [...unread] };
+  }
+
+  // MOE's "Courses offered in JAE" PDF. pages: for each page, its pieces of text as [text, x, y, width, size], y counting up from the foot.
+  const COURSE_OF = { A: "Arts", S: "Science", C: "Commerce", I: "International Baccalaureate" };
+  const POLY_OF = { C: "Nanyang Polytechnic", N: "Ngee Ann Polytechnic", R: "Republic Polytechnic", S: "Singapore Polytechnic", T: "Temasek Polytechnic" };      // by the letter of the course code
+  function readBooklet(pages) {
+    const figures = [], unread = [], fresh = [], years = new Map();
+    const join = (items) => {
+      let out = "", end = null;
+      [...items].sort((a, b) => a[1] - b[1]).forEach(([t, x, , w, size]) => { out += (end != null && x - end > size * 0.15 ? " " : "") + t; end = x + w; });
+      return out.replace(/[\u2460-\u24ff\u2776-\u2793\ue000-\uf8ff]/g, "").replace(/\s+/g, " ").trim();      // without the circled notes
+    };
+    const range = (t) => { const m = /^(-?\d+)(?: to (-?\d+))?\*?$/.exec(t); return m && { low: Number(m[1]), high: Number(m[2] || m[1]) }; };
+    pages.forEach((raw) => {
+      const items = raw.filter(([t]) => t.trim());
+      // Lines by their height on the page. A cell can sit a hair above its neighbours.
+      const lines = [];
+      [...items].sort((a, b) => b[2] - a[2]).forEach((it) => { const last = lines[lines.length - 1]; if (last && last.y - it[2] < it[4] * 0.45) last.items.push(it); else lines.push({ y: it[2], items: [it] }); });
+      lines.forEach((l) => { l.text = join(l.items); (l.text.match(/\(20\d\d\)/g) || []).forEach((y) => years.set(y, (years.get(y) || 0) + 1)); });
+      const JC = /^(.+?)((?: (?:\d{2}[ASCI]|[-\u2013]) (?:-?\d+ to -?\d+\*?|[-\u2013]))+)$/;
+      const COURSE = /^(.*?) ?\b([CNRST]\d{2,3}) (ELR2B2 ?- ?[A-D]) (-?\d+(?: to -?\d+)?\*?|[-\u2013])(?: |$)/;
+      // A name can go on below: lines close under it, in its column, up to the next gap, row or note. cell: what the next column holds.
+      const wholeName = (name, i, cell) => {
+        const next = lines[i].items.filter(([t]) => cell.test(t.trim())).sort((a, b) => a[1] - b[1])[0], size = lines[i].items[0][4];
+        for (let k = i + 1, { y } = lines[i]; next && k < lines.length && y - lines[k].y <= size * 1.5 && !COURSE.test(lines[k].text) && !JC.test(lines[k].text); k++) {
+          const more = join(lines[k].items.filter((it) => it[1] + it[3] <= next[1] + 1));
+          if (!more) continue;
+          if (/^(\((?:New|Prev|Form|Common)|[*\u2022\u25cf\uf0b7]|Specialisation|[A-Z &,]{8,}$)/.test(more)) break;
+          name += ` ${more}`;
+          y = lines[k].y;
+        }
+        return name.slice(0, 120);
+      };
+      let scale = "";
+      lines.forEach((l, i) => {
+        const head = /L1R[45]/.exec(l.text);
+        if (head) scale = head[0];
+        const jc = scale && JC.exec(l.text);
+        if (jc) {
+          const school = wholeName(jc[1], i, /^(\d{2}[ASCI]|[-\u2013])$/);
+          for (const [, code, cell] of jc[2].matchAll(/(\d{2}[ASCI]|[-\u2013]) (-?\d+ to -?\d+\*?|[-\u2013])/g)) if (range(cell)) figures.push({ school, scale, group: COURSE_OF[code.slice(-1)], ...range(cell) });
+          return;
+        }
+        const row = COURSE.exec(l.text);
+        if (!row) { if (/ELR2B2 ?- ?[A-D]/.test(l.text) && /\b[CNRST]\d{2,3}\b/.test(l.text)) unread.push(l.text.slice(0, 80)); return; }
+        const name = row[1] && wholeName(row[1], i, /^[CNRST]\d{2,3}$/), r = range(row[4]);
+        if (!name) unread.push(row[2]);
+        else if (r) figures.push({ school: POLY_OF[row[2][0]], scale: row[3].replace(/ /g, ""), group: name, ...r });
+        else fresh.push(name);
+      });
+    });
+    const year = [...years].sort((a, b) => b[1] - a[1])[0];
+    if (figures.length && !year) throw new Error("The PDF does not say which year its figures are for, so nothing was imported.");
+    return { figures: figures.map((f) => ({ ...f, year: Number(year[0].slice(1, 5)) })), unread, fresh };
+  }
+
   const FIGURES_PROMPT = `Turn the text at the end into JSON for my school finder. Answer with the JSON alone.
 
 Rules:
@@ -723,19 +816,49 @@ The text:
 
   // ---- figures panel
   function note(text, bad = false) { $("figures-note").textContent = text; $("figures-note").classList.toggle("bad", bad); }
-  function importFigures(text) {
+  const plural = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
+  // Pasted text is the app's own format (an export, or an AI's answer), or a page copied from MOE
+  function importText(text) {
+    if (!text.trim() || /^\s*[{[]|```/.test(text) || /"figures"\s*:/.test(text)) return importFigures(text);
+    const { figures, unread } = readCopied(text, new Set(state.schools.map((s) => schoolKey(s.name))));
+    if (!figures.length) return note("No figures found in that text, so nothing was imported. On MOE's page, open the part with the figures first (\"PSLE score ranges\", or the school's name on the balloting page), then select the whole page and copy it again.", true);
+    importFigures(JSON.stringify(figures), unread.length ? `\nCould not read all of: ${unread.join(", ")}.` : "");
+  }
+  async function importFile(file) {
+    const start = new TextDecoder("latin1").decode(await file.slice(0, 1024).arrayBuffer());
+    if (!start.includes("%PDF-")) return importText(await file.text());
+    note("Reading the PDF…");
+    try {
+      const { figures, unread, fresh } = readBooklet(await pdfPages(await file.arrayBuffer()));
+      if (!figures.length) return note("No cut-offs found in this PDF, so nothing was imported. It should be MOE's \"Courses offered in JAE\", linked above.", true);
+      importFigures(JSON.stringify(figures), (fresh.length ? `\n${plural(fresh.length, "course")} without a range, being new: ${fresh.slice(0, 5).join(", ")}${fresh.length > 5 ? " and others" : ""}.` : "") + (unread.length ? `\nCould not read ${plural(unread.length, "row")}: ${unread.slice(0, 5).join("; ")}.` : ""));
+    } catch (e) { note(`Could not read this PDF, so nothing was imported. (${e.message})`, true); }
+  }
+  // Mozilla's PDF reader, fetched only when a PDF is chosen. The file itself stays in this browser.
+  const PDFJS = "https://unpkg.com/pdfjs-dist@4.10.38/legacy/build/";
+  async function pdfPages(data) {
+    const pdfjs = await import(`${PDFJS}pdf.min.mjs`);
+    pdfjs.GlobalWorkerOptions.workerSrc = `${PDFJS}pdf.worker.min.mjs`;
+    const task = pdfjs.getDocument({ data, isEvalSupported: false }), doc = await task.promise, pages = [];
+    for (let n = 1; n <= Math.min(doc.numPages, 200); n++) {
+      const { items } = await (await doc.getPage(n)).getTextContent();
+      pages.push(items.filter((i) => i.str).map((i) => [i.str, i.transform[4], i.transform[5], i.width, i.height || Math.abs(i.transform[3])]));
+    }
+    task.destroy();
+    return pages;
+  }
+  function importFigures(text, more = "") {
     let added;
     try { added = readFigures(text, new Date().getFullYear()); } catch (e) { return note(e.message, true); }
-    const before = state.figures;
-    state.figures = mergeFigures(before, added);
+    state.figures = mergeFigures(state.figures, added);
     const kept = store(FIGURES_KEY, { version: 1, savedAt: new Date().toISOString(), figures: state.figures });
-    const schools = new Set(state.schools.map((s) => schoolKey(s.name)));
-    const strange = [...new Set(added.filter((f) => !schools.has(schoolKey(f.school))).map((f) => f.school))];
+    const schools = new Set(state.schools.map((s) => schoolKey(s.name))), names = [...new Map(added.map((f) => [schoolKey(f.school), f.school]))];
+    const strange = names.filter(([key]) => !schools.has(key)).map(([, name]) => name);
     indexFigures();
     render();
     $("figures-text").value = "";
-    note(`Imported ${added.length} figure${added.length === 1 ? "" : "s"}. Check a few against MOE's page.` +
-      (strange.length ? `\nNot in the school list, so not shown: ${strange.slice(0, 10).join(", ")}${strange.length > 10 ? ` and ${strange.length - 10} more` : ""}. Fix the names and import again.` : "") +
+    note(`Imported ${plural(added.length, "figure")} for ${plural(names.length, "school")}, from ${[...new Set(added.map((f) => f.year))].sort().join(" and ")}. Check a few against MOE's page.${more}` +
+      (strange.length ? `\nNot in the school list, so not shown: ${strange.slice(0, 10).join(", ")}${strange.length > 10 ? ` and ${strange.length - 10} more` : ""}.` : "") +
       (kept ? "" : "\nThis browser would not save them, so they last until you close the page. Export a copy."), !kept);
   }
   function exportFigures() {
@@ -827,9 +950,10 @@ The text:
     try { await navigator.clipboard.writeText(FIGURES_PROMPT); note("Prompt copied. Paste it into an AI chat, with MOE's text under it."); }
     catch { $("prompt").closest("details").open = true; $("prompt").select(); note("Copy the selected prompt."); }
   });
-  $("figures-import").addEventListener("click", () => importFigures($("figures-text").value));
-  $("figures-choose").addEventListener("click", () => $("figures-file").click());
-  $("figures-file").addEventListener("change", async () => { const f = $("figures-file").files[0]; $("figures-file").value = ""; if (f) importFigures(await f.text()); });
+  $("figures-import").addEventListener("click", () => importText($("figures-text").value));
+  $("figures-text").addEventListener("paste", () => setTimeout(() => importText($("figures-text").value)));
+  ["figures-pdf", "figures-choose"].forEach((id) => $(id).addEventListener("click", () => $("figures-file").click()));
+  $("figures-file").addEventListener("change", async () => { const f = $("figures-file").files[0]; $("figures-file").value = ""; if (f) importFile(f); });
   $("figures-export").addEventListener("click", exportFigures);
   $("figures-clear").addEventListener("click", clearFigures);
 

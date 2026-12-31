@@ -4,19 +4,36 @@ The school finder comes without MOE's cut-off and Primary 1 balloting figures, a
 
 MOE's [terms of use](https://www.moe.gov.sg/terms-of-use) allow fair dealing for private study and research, and ask for written permission for commercial reuse. Please don't commit figures to this repo: `school-figures*.json` is ignored by git.
 
-## Steps
+## The quick way
 
-1. **Copy the text** with the figures from MOE's page. You can put several schools into one chat.
-   - Secondary schools and JCs: [SchoolFinder](https://www.moe.gov.sg/schoolfinder), on each school's page
-   - Polytechnic courses: [CourseFinder](https://www.moe.gov.sg/coursefinder), on each course's page
-   - Primary schools: [past vacancies and balloting data](https://www.moe.gov.sg/primary/p1-registration/past-vacancies-and-balloting-data)
-2. **Give an AI assistant the prompt below**, with what you copied under it. The page has a button that copies the prompt.
-3. **Paste the answer** into **Cut-offs and Primary 1 demand** at the foot of the school finder, or save it as a file and choose it there. Then press **Import**.
-4. **Check a few figures** against MOE's page. An AI can misread a table.
+Open **Cut-offs and Primary 1 demand** at the foot of the school finder. The page reads MOE's file and pages itself, with no AI.
 
-If anything in the file is wrong, nothing is imported, and the page says which entries to fix. Importing again adds to what is there, and replaces a figure for the same school, year and group.
+| For | What to do |
+|---|---|
+| All JCs, Millennia Institute and polytechnic courses | Download MOE's [list of JAE courses](https://www.moe.gov.sg/media/files/post-secondary/2027-jae/240be16f-8870-4b37-821e-4ae50200285a.pdf) (PDF, 63 pages, with the 2026 ranges), then press **Choose the PDF** |
+| Secondary schools you like | In [SchoolFinder](https://www.moe.gov.sg/schoolfinder/secondary%20school), enter your postal code and tap the heart on each school. Open [your MOE shortlist](https://www.moe.gov.sg/shortlist), open **PSLE score ranges** on each, then select the whole page, copy it and paste it in the box |
+| Primary schools near you | On [the balloting page](https://www.moe.gov.sg/primary/p1-registration/past-vacancies-and-balloting-data), enter your postal code and open the schools you want. Then select the whole page, copy it and paste it in the box |
 
-**Export** keeps a copy, and is how to move the figures to another phone or computer. Browsers can clear a page's storage: Safari does after a week without a visit, unless the page is on your home screen.
+MOE has no single list of PSLE ranges or balloting figures, so those two are for the schools you pick. They need one tap a school to open it, and one copy for all of them.
+
+Check a few figures against MOE's page. The page names what it could not read, and never guesses. In MOE's PDF, a * on a JC range means that the course still had vacancies, and the app leaves the * out. Letters after a PSLE score, such as (D), are Higher Chinese grades and are left out too.
+
+The PDF is made for each year's exercise, so its link changes. Look for the new one on MOE's [JAE pages](https://www.moe.gov.sg/post-secondary/admissions/jae). To read the PDF, the page fetches Mozilla's PDF.js from unpkg.com. The PDF itself stays in your browser.
+
+Importing again adds to what is there, and replaces a figure for the same school, year and group.
+
+**Export** keeps a copy, and is how to move the figures to another phone or computer: copying a whole page is easier on a computer. Browsers can clear a page's storage: Safari does after a week without a visit, unless the page is on your home screen.
+
+## Figures from anywhere else
+
+If MOE changes its pages, or your figures are from another source, an AI assistant can turn them into the app's format:
+
+1. **Copy the text** with the figures. You can put several schools into one chat.
+2. **Give the AI the prompt below**, with what you copied under it. The page has a button that copies the prompt.
+3. **Paste the answer** in the same box, or save it as a file and choose it.
+4. **Check a few figures** against the source. An AI can misread a table.
+
+If anything in the AI's answer is wrong, nothing is imported, and the page says which entries to fix.
 
 ## The prompt
 

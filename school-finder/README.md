@@ -7,7 +7,7 @@ A page of its own, at `/bus/school-finder.html` beside the [bus and train web ap
 - **Each school** opens to its type, links and journey, then parts that fold: programmes, CCAs by kind, subjects by group, and contact and location. The page remembers which parts you fold until you close it. Eight are shown for each level, and **Show more** adds eight.
 - **Filters:** CCA, subject, programme (IP, SAP, elective programmes and so on), Applied Learning and Learning for Life areas, boys, girls or co-ed, and school type. A school has to meet all of them. For CCAs and subjects, pick a name or type part of one, like "robot". Each school type keeps its own filters in the browser. They don't apply to polytechnics, which MOE's lists don't cover.
 - **Distances** are straight lines to a map point. They are not MOE's home-school distance for Primary 1 registration, which goes by the school's boundary, so the page gives no 1 km or 2 km verdict and links to [OneMap School Query](https://www.onemap.gov.sg/school) for it.
-- **Cut-offs and Primary 1 demand** are not included. You add your own, and they stay in your browser. See [school-figures.md](school-figures.md).
+- **Cut-offs and Primary 1 demand** are not included. You add your own by choosing MOE's PDF or pasting its pages, and they stay in your browser. See [school-figures.md](school-figures.md).
 
 ## The school list
 
@@ -48,7 +48,7 @@ It shares the web app's API (`shared/app.py`), and one route is only for this pa
 | `school-finder.html` | The page |
 | `schoolsfn.py` | The Lambda function that makes the list of schools |
 | `update_schools.py` | Makes the list on your own computer, with the same code |
-| `school-figures.md` | How to add cut-offs, with the prompt for an AI |
+| `school-figures.md` | How to add cut-offs from MOE's PDF and pages, and a prompt for an AI |
 | `tests/` | Its tests, which run with the others: `python3 -m pytest` |
 
 The AWS template, the build script and the pipeline are in [shared](../shared/). After changing `school-finder.html` or `schoolsfn.py`, run `python3 shared/build.py` and commit the regenerated `shared/bus-stop-finder.yaml`.
