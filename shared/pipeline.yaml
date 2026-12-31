@@ -222,33 +222,7 @@ Resources:
       Artifacts: { Type: CODEPIPELINE }
       Source:
         Type: CODEPIPELINE
-        BuildSpec: |
-          version: 0.2
-          phases:
-            install:
-              runtime-versions:
-                python: 3.12
-            build:
-              commands:
-                - |
-                  set -euo pipefail
-                  python3 shared/build.py
-                  CUR=$(aws cloudformation describe-stacks --stack-name "$STACK" --query "Stacks[0].Parameters[?ParameterKey=='RotationNonce'].ParameterValue" --output text 2>/dev/null || true)
-                  if [ -n "$CUR" ] && [ "$CUR" != "None" ] && [ "$CUR" != "$NONCE" ] && [ -n "$DIST" ] && [ "$ALLOW_ROTATION" != "true" ]; then
-                    echo "STOP: RotationNonce would change from $CUR to $NONCE. With an existing CloudFront distribution the new key must also be set in the origin header by hand. Set AllowRotation=true on the pipeline stack to proceed."
-                    exit 1
-                  fi
-                  LTA=$(aws ssm get-parameter --name "$LTA_PARAM" --with-decryption --query Parameter.Value --output text)
-                  # --s3-bucket: the template is over the 51,200 byte limit for sending it inline
-                  aws cloudformation deploy --stack-name "$STACK" --template-file shared/bus-stop-finder.yaml \
-                    --s3-bucket "$TEMPLATE_BUCKET" --s3-prefix cfn-templates \
-                    --capabilities CAPABILITY_IAM --role-arn "$CFN_ROLE" --no-fail-on-empty-changeset \
-                    --parameter-overrides LtaApiKey="$LTA" ExistingDistributionId="$DIST" ExistingBucketName="$BUCKET" DeployPage="$DEPLOY_PAGE" RotationNonce="$NONCE" OneMapParameterPrefix="$ONEMAP_PREFIX"
-                  # Clear the cached page, on the supplied distribution or the one the app stack created
-                  ID="$DIST"
-                  if [ -z "$ID" ]; then ID=$(aws cloudformation describe-stack-resources --stack-name "$STACK" --query "StackResources[?LogicalResourceId=='Distribution'].PhysicalResourceId" --output text); fi
-                  aws cloudfront create-invalidation --distribution-id "$ID" --paths "/bus/index.html" "/bus/school-finder.html" > /dev/null
-                  echo "Deployed $STACK"
+        BuildSpec: shared/buildspec.yml      # in the repo, so a push that changes the steps uses the new ones
       Environment:
         Type: LINUX_CONTAINER
         ComputeType: BUILD_GENERAL1_SMALL

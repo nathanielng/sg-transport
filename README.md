@@ -283,9 +283,11 @@ First-time setup:
 
 To release, push to `main`. Watch the run with `aws codepipeline get-pipeline-state --name bus-stop-finder-pipeline`.
 
-Parameter values are stored in the pipeline stack, so redeploying `shared/pipeline.yaml` without overrides keeps them. A change to that file is **not** applied by the pipeline: redeploy that stack by hand.
+Parameter values are stored in the pipeline stack, so redeploying `shared/pipeline.yaml` without overrides keeps them. The deploy steps are in `shared/buildspec.yml`, which each push reads afresh, so a change to them needs nothing from you.
 
-A pipeline set up before the `shared` folder keeps working: it runs `build/build.py`, which builds in `shared/` and copies the template to the root. Redeploy the stack once, when convenient, to use the new paths and to have later changes to the school finder show straight away:
+A change to `shared/pipeline.yaml` itself (its roles, settings or stages) is **not** applied by a push: redeploy that stack by hand. This is on purpose. A pipeline that could change its own roles would let anyone who can push to `main` give themselves any access to your AWS account.
+
+A pipeline set up before `shared/buildspec.yml` keeps working, with the steps it was made with. Redeploy the stack once, after that file is in `main`, to have it follow the repo from then on:
 
 ```bash
 aws cloudformation deploy --stack-name bus-stop-finder-pipeline --template-file shared/pipeline.yaml \

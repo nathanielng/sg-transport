@@ -5,6 +5,7 @@ What the [web app](../README.md#web-app) and the [school finder](../school-finde
 | Path | What it is |
 |---|---|
 | `pipeline.yaml` | Deployment pipeline: a push to `main` builds the template and deploys it. See [option 3](../README.md#option-3-deploy-on-every-github-push) |
+| `buildspec.yml` | What the pipeline runs on each push: build the template, deploy it, clear the cached pages |
 | `template.tpl.yaml` | Source of the AWS template, with placeholders |
 | `build.py` | Puts the code, pages and icon into the template |
 | `bus-stop-finder.yaml` | **Generated** by `build.py`. Do not edit by hand |
