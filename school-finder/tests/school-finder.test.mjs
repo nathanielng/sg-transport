@@ -8,7 +8,7 @@ import { test } from "node:test";
 const { JSDOM, VirtualConsole } = createRequire(process.env.JSDOM_FROM || import.meta.url)("jsdom");
 const HTML = readFileSync(new URL("../school-finder.html", import.meta.url), "utf8");
 const code = HTML.slice(HTML.indexOf("// <figures>"), HTML.indexOf("// </figures>"));
-const { readFigures, mergeFigures, schoolKey, FIGURES_PROMPT } = new Function(`${code}; return { readFigures, mergeFigures, schoolKey, FIGURES_PROMPT };`)();
+const { readFigures, mergeFigures, schoolKey, readCopied, readBooklet, FIGURES_PROMPT } = new Function(`${code}; return { readFigures, mergeFigures, schoolKey, readCopied, readBooklet, FIGURES_PROMPT };`)();
 
 const filterCode = HTML.slice(HTML.indexOf("// <filters>"), HTML.indexOf("// </filters>"));
 const { passes, choices, readChoice, groupSubjects } = new Function(`${filterCode}; return { passes, choices, readChoice, groupSubjects };`)();
@@ -37,6 +37,73 @@ test("a figure for the same school, year and group is replaced, however the name
   assert.equal(schoolKey("NYP"), schoolKey("Nanyang Polytechnic"));
   const out = mergeFigures(read([psle("St. Example's School", 8, 10)]), read([psle("ST EXAMPLE'S SCHOOL", 9, 11), psle("St Example's School", 9, 12, { affiliated: true })]));
   assert.deepEqual(out.map((f) => f.high), [11, 12]);
+});
+
+// Pages laid out like MOE's, with made-up schools and numbers. Chrome copies a table cell that holds a paragraph with new lines around it.
+const card = (name, tables) => `\n${name}\n\uf041\nSampletown\n1 Example Street, S100001\n\uf02d\nSchool code: 9999\nPSLE score ranges of 2000 and 2001\n\uf077\n${tables}`;
+const SHORTLIST = `My shortlist\nYou have shortlisted 2 schools.\n${card("Example Secondary School", `2001\nProgramme or posting group\tAffiliated\tNon-affiliated\nIntegrated Programme\t\n-\n\n\t\n4 - 6\n\nPosting Group 3\t\n8 - 11\n\n\t\n7(D) - 10(M)\n\nPosting Group 2\t\n-\n\n\t\n-\n\n2000\nProgramme or posting group\tAffiliated\tNon-affiliated\nPosting Group 3\t\n-\n\n\t\n9\n\n`)}${card("Both Levels School", "2001\nPosting Group 1 - 23 - 25\n")}`;
+
+test("a SchoolFinder shortlist, copied whole, gives each school's PSLE ranges", () => {
+  const { figures, unread } = readCopied(SHORTLIST);
+  assert.deepEqual(unread, []);
+  assert.deepEqual(figures, [
+    { school: "Example Secondary School", scale: "PSLE", year: 2001, group: "IP", low: 4, high: 6 },
+    { school: "Example Secondary School", scale: "PSLE", year: 2001, group: "PG3", low: 8, high: 11, affiliated: true },
+    { school: "Example Secondary School", scale: "PSLE", year: 2001, group: "PG3", low: 7, high: 10 },
+    { school: "Example Secondary School", scale: "PSLE", year: 2000, group: "PG3", low: 9, high: 9 },
+    { school: "Both Levels School", scale: "PSLE", year: 2001, group: "PG1", low: 23, high: 25 }]);
+  assert.equal(read(figures).length, 5);
+});
+
+test("a school's own SchoolFinder page has both years side by side, and an unreadable row is named, not guessed", () => {
+  const page = (row) => readCopied(card("Example Secondary School", `2001\t2000\nProgramme or posting group\tAffiliated\tNon-affiliated\tAffiliated\tNon-affiliated\nPosting Group 3\t${row}`));
+  assert.deepEqual(page("-\t11 - 12\t13 - 14\t15 - 16").figures.map((f) => [f.year, f.low, f.high, !!f.affiliated]), [[2001, 11, 12, false], [2000, 13, 14, true], [2000, 15, 16, false]]);
+  assert.deepEqual(page("-\t11 - 12\tsee note\t15 - 16"), { figures: [], unread: ["Example Secondary School"] });
+  assert.deepEqual(page("-\t11 - 12").unread, ["Example Secondary School"]);
+});
+
+test("the balloting page, copied whole, gives places and applicants by phase", () => {
+  const phase = (name, v, a, ballot) => `${name}\nVacancies\n${v}\nApplicants\n${a}\nBalloting: ${ballot}\n${ballot === "Yes" ? "Conducted for: Singapore Citizen children.\nVacancies for ballot\n1\nBalloting applicants\n2\n" : ""}`;
+  const { figures, unread } = readCopied(`2001 vacancies and balloting data\nShowing 3 schools\nClosed Primary School\nNear Primary School\n2001\nAvailable vacancies\n150\nPhase 1\nAll eligible applicants were offered a place.\n${phase("Phase 2A", 50, 44, "No")}${phase("Phase 2C", 30, 45, "Yes")}Phase 2C Supplementary\nNo registration in Phase 2C Supplementary was conducted as all vacancies were filled by Phase 2C.\nSee school on map\nFar Primary School\n2001\nAvailable vacancies\n90\n${phase("Phase 2C Supplementary", 9, 3, "No")}`);
+  assert.deepEqual(unread, []);
+  assert.deepEqual(figures, [
+    { school: "Near Primary School", scale: "P1", year: 2001, group: "2A", places: 50, applicants: 44, ballot: false },
+    { school: "Near Primary School", scale: "P1", year: 2001, group: "2C", places: 30, applicants: 45, ballot: true },
+    { school: "Far Primary School", scale: "P1", year: 2001, group: "2C Supplementary", places: 9, applicants: 3, ballot: false }]);
+});
+
+test("MOE's JAE booklet gives every JC and polytechnic course", () => {
+  // [text, x, y, width, size]: a row of cells, and names that go on below them
+  const line = (y, ...cells) => cells.map(([t, x]) => [t, x, y, t.length * 4, 8]);
+  const jc = line(700, ["JC Name", 50], ["L1R5 Net", 210], ["Net L1R5", 330]).concat(line(690, ["(2001) JAE", 210], ["(2001) JAE", 330]),
+    line(670, ["Example Junior College", 50], ["91A", 180], ["11 to 12", 210], ["91S", 300], ["13 to 14*", 330], ["-", 400], ["-", 430]),
+    line(656, ["Example Independent", 50], ["-", 180], ["-", 210], ["-", 300], ["-", 330], ["92I", 400], ["15 to 16", 430]), line(647, ["School (Secondary)", 50]),
+    line(630, ["*A note about a score of 20", 50]), line(600, ["L1R4 Range", 210]), line(580, ["Example Institute", 50], ["93C", 180], ["17 to 20", 210]));
+  const poly = line(700, ["Course", 200], ["ELR2B2 Range (2001)", 330]).concat(
+    line(670, ["Example Studies", 50], ["C91", 200], ["ELR2B2", 250], ["-", 274], ["C", 278], ["4", 330], ["to", 337], ["10", 348], ["Subject", 420]), line(661, ["a) English Language", 420]),
+    line(640, ["Sample Media &", 50]).map((i) => [i[0], i[1], 641, i[3], i[4]]), line(640, ["N92", 200], ["ELR2B2-A", 250], ["9", 330]), line(631, ["Communication ①⑦", 50], ["b) Mathematics", 420]), line(612, ["Specialisations:", 50]), line(603, ["• Something", 50]),
+    line(580, ["Newly Made Course", 50], ["T93", 200], ["ELR2B2-D", 250], ["-", 330]), line(571, ["(New Course in JAE)", 50]),
+    line(540, ["R94", 200], ["ELR2B2-B", 250], ["5 to 6", 330]));
+  const { figures, unread, fresh } = readBooklet([jc, poly]);
+  assert.deepEqual(figures.map((f) => [f.school, f.scale, f.group, f.low, f.high]), [
+    ["Example Junior College", "L1R5", "Arts", 11, 12], ["Example Junior College", "L1R5", "Science", 13, 14], ["Example Independent School (Secondary)", "L1R5", "International Baccalaureate", 15, 16],
+    ["Example Institute", "L1R4", "Commerce", 17, 20], ["Nanyang Polytechnic", "ELR2B2-C", "Example Studies", 4, 10], ["Ngee Ann Polytechnic", "ELR2B2-A", "Sample Media & Communication", 9, 9]]);
+  assert.ok(figures.every((f) => f.year === 2001));
+  assert.deepEqual([fresh, unread], [["Newly Made Course"], ["R94"]]);
+  assert.throws(() => readBooklet([jc.filter(([t]) => !t.includes("(2001)"))]), /which year/);
+});
+
+test("pasting a page copied from MOE imports it, and other text says what to do", async () => {
+  const p = await open();
+  await p.find();
+  const paste = async (text) => { p.$("figures-text").value = text; p.$("figures-text").dispatchEvent(new p.window.Event("paste")); await p.settle(); };
+  await paste("Admiralty\nSome other page");
+  assert.match(p.$("figures-note").textContent, /No figures found[\s\S]*PSLE score ranges/);
+  assert.notEqual(p.$("figures-text").value, "", "what was pasted stays");
+  await paste(SHORTLIST);
+  assert.match(p.$("figures-note").textContent, /^Imported 5 figures for 2 schools, from 2000 and 2001/);
+  assert.match(p.$("figures-count").textContent, /5 figures, 2 schools/);
+  assert.deepEqual(p.errors, []);
 });
 
 function fakeLeaflet() {
