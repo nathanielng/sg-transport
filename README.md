@@ -4,7 +4,7 @@ Singapore bus stops, live bus arrivals, MRT and LRT stations and service alerts,
 
 - **Web app**: a mobile-friendly page and a small API. Run it on your computer or on AWS. See [Web app](#web-app).
 - **`sg_transport.py`**: the same from the command line. See [CLI.md](CLI.md).
-- **School finder**: a page of its own that finds schools near an address, with travel times. See [School finder](#school-finder).
+- **School finder**: a page of its own that finds schools near an address, with travel times by bus and train or by car. It is deployed with the web app. See [school-finder](school-finder/).
 - **MCP server**: the same for AI assistants such as Claude, [on your computer](mcp-server/local/) or [hosted on AWS](mcp-server/api-gateway/), with [AgentCore Gateway](mcp-server/agentcore-gateway/) as an option. See [mcp-server](mcp-server/).
 
 [Project page](https://nathanielng.github.io/sg-transport/)
@@ -21,7 +21,7 @@ Singapore bus stops, live bus arrivals, MRT and LRT stations and service alerts,
 
 *Screenshots use public stops around Orchard Road.*
 
-- A search box at the top finds stops by road name, description or code, matching both short and full forms ("Bt Timah" or "Bukit Timah"). The short forms are listed in `ABBR` in `build/app.py`
+- A search box at the top finds stops by road name, description or code, matching both short and full forms ("Bt Timah" or "Bukit Timah"). The short forms are listed in `ABBR` in `shared/app.py`
 - A bus number in the same box ("8", "117m", "bus 123") lists that service first, then its variants and other numbers that start with it. Pick one for its route, with its buses on it. See [One bus service](#one-bus-service)
 - The same box takes a postal code, address or place name, and lists the stops within 500 m of it (needs a [OneMap](https://www.onemap.gov.sg/apidocs/) login, see below)
 - **Favorites** tab: stops within 250 m of each other are grouped, nearest group first. Tap a name to rename it; removal can be undone
@@ -70,13 +70,12 @@ CloudFront adds the API key on the server side, so the browser never sees it and
 | `GET /service?no=` | A bus service's stops, in order, for each direction |
 | `GET /buses?no=&direction=` | Where a service's buses are now, in one direction (`1` or `2`) |
 | `GET /route?from=lat,lon&to=lat,lon` | Up to 3 journeys. Also takes `planner` (`onemap` or `own`, default `own`), `mode` (`both`, `bus` or `rail`), `walk` (metres, 100 to 1500, default 600) and, for `own`, `transfer` (minutes each change costs, 0 to 30, default 5) |
-| `GET /commutes?from=lat,lon&to=lat,lon;lat,lon&leave=2027-01-06T06:45` | The quickest journey to each of up to 16 places, leaving at that time. Also takes `planner` (`onemap` or `own`, default `onemap`) and `walk` (default 900). With `by=drive` it gives driving times and distances from OneMap instead, and needs no `leave` |
 
 #### Bus data on AWS
 
 Most routes need LTA's lists of bus stops, routes and services, which take about 88 calls to fetch. A copy of them is kept in a private S3 bucket, so that a new Lambda reads three files instead:
 
-- **Making it:** a second Lambda (`build/datafn.py`) fetches the lists and stores them, just after the first deployment, and after any that changes how they are fetched. A deployment does not wait for it, or fail if LTA does.
+- **Making it:** a second Lambda (`shared/datafn.py`) fetches the lists and stores them, just after the first deployment, and after any that changes how they are fetched. A deployment does not wait for it, or fail if LTA does.
 - **Refreshing it:** the first request that finds the copy more than a day old uses it and asks for a new one in the background. The old one is used for 10 minutes at most before the Lambda looks again. After a long break, that first search uses lists as old as the break.
 - **Without it:** if the copy is missing, damaged or out of reach, the API fetches from LTA as before (4 to 12 s or more) and asks for a new copy.
 - **Access:** nobody but the two Lambdas is given access. The API can only read the copy and start the data function; the data function can only write and delete the copy.
@@ -166,7 +165,7 @@ These are from `tools/bench_cold_start.py`, on a computer with stand-ins for LTA
 
 #### How our planner works
 
-Our planner (`plan_own` in `build/app.py`) uses RAPTOR, a standard public transport routing method (Delling, Pajor and Werneck, 2012), with average waits in place of a timetable. Each round scans whole bus services stop by stop, and searches each MRT and LRT line (a small graph, so branches and loops work). Round *k* gives the quickest journey with *k* rides, so one search gives the quickest journey for each number of changes, up to seven. The change cost then ranks those journeys; it is not part of the search. If that gives fewer than three journeys, it searches again without the best journey's longest ride.
+Our planner (`plan_own` in `shared/app.py`) uses RAPTOR, a standard public transport routing method (Delling, Pajor and Werneck, 2012), with average waits in place of a timetable. Each round scans whole bus services stop by stop, and searches each MRT and LRT line (a small graph, so branches and loops work). Round *k* gives the quickest journey with *k* rides, so one search gives the quickest journey for each number of changes, up to seven. The change cost then ranks those journeys; it is not part of the search. If that gives fewer than three journeys, it searches again without the best journey's longest ride.
 
 - Walks link stops and stations up to 400 m apart, and come only between two rides; a walk to a station is measured to its nearest exit.
 - Buses that run between the same two stops are shown as one leg ("174, or 77, 174e"), with the shorter wait of having several to choose from.
@@ -195,48 +194,39 @@ python3 tools/compare_planners.py 1999d86  # against an earlier commit (here, th
 
 `compare_planners.py` checks both speed and whether the two versions find equally good journeys. Add `--search-only` to compare the searches alone, without the shorter wait given afterwards to legs that several buses make. Against the planner before RAPTOR, the searches agree on all 200 trips and settings tried.
 
-The MRT and LRT data comes from the page: `build/build.py` writes it into the Lambda code, and `local_server.py` reads it from the page.
+The MRT and LRT data comes from the page: `shared/build.py` writes it into the Lambda code, and `local_server.py` reads it from the page.
 
 ### Tests
 
 ```bash
 uv pip install -r requirements-dev.txt     # or: pip install -r requirements-dev.txt
-python3 -m pytest                          # about 260 tests, offline, in about a minute
+python3 -m pytest                          # about 275 tests, offline, in about a minute
 npm install --no-save jsdom                # optional, with Node.js: also tests the page
 python3 -m pytest -m live                  # LTA DataMall for real, journey planner included: needs LTA_API_KEY in .env
 ```
 
-The offline tests replace LTA and OneMap with fakes, and run the journey planner on a small hand-built network, where the right answers are known, and on the made-up network in `tools/synthetic_network.py`. They also check that `bus-stop-finder.yaml` matches what `build/build.py` makes, connect a real MCP client to the local MCP server, and call the hosted one's code as API Gateway and AgentCore Gateway would. The live tests are skipped when no key is set, and the page tests (`tests/page/`) when Node.js or jsdom is missing.
+The offline tests replace LTA and OneMap with fakes, and run the journey planner on a small hand-built network, where the right answers are known, and on the made-up network in `tools/synthetic_network.py`. They also check that `shared/bus-stop-finder.yaml` matches what `shared/build.py` makes, connect a real MCP client to the local MCP server, and call the hosted one's code as API Gateway and AgentCore Gateway would. The live tests are skipped when no key is set, and the page tests (`tests/page/`, `school-finder/tests/`) when Node.js or jsdom is missing.
 
 ### Files
 
 | Path | What it is |
 |---|---|
 | `bus-index.html` | The web page |
-| `school-finder.html`, `build/schoolsfn.py` | The school finder, and the function that makes its list of schools |
-| `local_server.py` | Runs the app on your computer (option 1) |
-| `build/app.py` | API Lambda code |
-| `build/datafn.py` | Copies LTA's bus lists to S3, for new Lambdas |
-| `build/keyfn.py` | Custom resource: creates or reads the API key in Parameter Store |
-| `build/pagefn.py` | Custom resource: uploads the page and icon to S3 |
-| `build/template.tpl.yaml` | Template source, with placeholders |
-| `build/build.py` | Inlines the code, page and icon into the template |
-| `build/lambda_code.py` | Puts the page's MRT and LRT data into the API code, for `build.py` and the hosted MCP server |
-| `build/lines.py` | Refreshes the MRT and LRT line data in the page from the LTA train timetable |
-| `build/stations.py` | Refreshes the MRT and LRT station list and exits in the page from data.gov.sg |
-| `build/apple-touch-icon.png`, `build/icon.svg` | Home screen icon and its source |
-| `transport_core.py` | What the command line and the MCP servers share: calls `build/app.py` and shortens its answers |
+| `school-finder/` | The school finder: its page, the function that makes its list of schools, its guide and tests |
+| `shared/` | What the web app and the school finder both use: the API, the AWS template and the pipeline. See [shared](shared/) |
+| `local_server.py` | Runs both on your computer (option 1) |
+| `transport_core.py` | What the command line and the MCP servers share: calls `shared/app.py` and shortens its answers |
 | `sg_transport.py` | The command line |
 | `mcp-server/` | The MCP server: its tools, and a folder for each way to run it |
 | `tools/bench_route.py` | Times the journey planner on random trips |
 | `tools/bench_cold_start.py` | Times a new Lambda's first search, with and without the copy in S3 |
 | `tools/compare_planners.py` | Compares the journey planner with an earlier commit's, for speed and answers |
+| `tools/lines.py`, `tools/stations.py` | Refresh the MRT and LRT lines, stations and exits in the page, from the LTA train timetable and data.gov.sg |
 | `tools/synthetic_network.py` | A made-up Singapore-sized bus network, for testing without an LTA key |
 | `tests/` | The test suite (pytest); `pytest.ini` and `requirements-dev.txt` go with it |
-| `bus-stop-finder.yaml` | **Generated** app template. Do not edit by hand |
-| `pipeline.yaml` | Deployment pipeline |
+| `build/build.py` | Only for pipelines set up before the `shared` folder. See [option 3](#option-3-deploy-on-every-github-push) |
 
-After changing the page or anything in `build/`, run `python3 build/build.py` and commit the regenerated `bus-stop-finder.yaml`.
+After changing either page or anything in `shared/`, run `python3 shared/build.py` and commit the regenerated `shared/bus-stop-finder.yaml`.
 
 ### Option 1: Run it on your computer
 
@@ -254,7 +244,7 @@ Open http://localhost:8000. No packages or AWS account are needed. `local_server
 The generated template is self-contained. With the defaults, it creates everything, including the CloudFront distribution. It is larger than 51,200 bytes, so CloudFormation needs an S3 bucket of yours to upload it to:
 
 ```bash
-aws cloudformation deploy --stack-name bus-stop-finder --template-file bus-stop-finder.yaml \
+aws cloudformation deploy --stack-name bus-stop-finder --template-file shared/bus-stop-finder.yaml \
   --s3-bucket <your-deployment-bucket> \
   --capabilities CAPABILITY_IAM --parameter-overrides LtaApiKey=<lta-datamall-key>
 aws cloudformation describe-stacks --stack-name bus-stop-finder --query 'Stacks[0].Outputs'
@@ -271,11 +261,11 @@ Open the address in the `AppUrl` output.
 | `RotationNonce` | `1` | Change it to rotate the API key |
 | `OneMapParameterPrefix` | Place search and OneMap journey planning are off | Turns it on, using the login in `<prefix>-email` and `<prefix>-password` |
 
-The stack owns `bus/index.html` and the icon in the bucket, so deleting the stack deletes them.
+The stack owns `bus/index.html`, the school finder's page and list, and the icon in the bucket, so deleting the stack deletes them.
 
 ### Option 3: Deploy on every GitHub push
 
-`pipeline.yaml` creates a CodePipeline, CodeBuild project, artifact bucket and IAM roles. A push to `main` on GitHub builds the template and deploys the app stack.
+`shared/pipeline.yaml` creates a CodePipeline, CodeBuild project, artifact bucket and IAM roles. A push to `main` on GitHub builds the template and deploys the app stack.
 
 First-time setup:
 
@@ -283,7 +273,7 @@ First-time setup:
 2. In the AWS console, under Developer Tools > Settings > Connections, create a GitHub connection with access to this repository. Wait until its status is **Available**.
 3. Deploy the pipeline, naming the connection:
    ```bash
-   aws cloudformation deploy --stack-name bus-stop-finder-pipeline --template-file pipeline.yaml \
+   aws cloudformation deploy --stack-name bus-stop-finder-pipeline --template-file shared/pipeline.yaml \
      --capabilities CAPABILITY_IAM \
      --parameter-overrides GitHubConnectionArn=<connection-arn> GitHubRepo=<owner>/sg-transport
    ```
@@ -293,7 +283,14 @@ First-time setup:
 
 To release, push to `main`. Watch the run with `aws codepipeline get-pipeline-state --name bus-stop-finder-pipeline`.
 
-Parameter values are stored in the pipeline stack, so redeploying `pipeline.yaml` without overrides keeps them. A change to `pipeline.yaml` itself is **not** applied by the pipeline: redeploy that stack by hand.
+Parameter values are stored in the pipeline stack, so redeploying `shared/pipeline.yaml` without overrides keeps them. A change to that file is **not** applied by the pipeline: redeploy that stack by hand.
+
+A pipeline set up before the `shared` folder keeps working: it runs `build/build.py`, which builds in `shared/` and copies the template to the root. Redeploy the stack once, when convenient, to use the new paths and to have later changes to the school finder show straight away:
+
+```bash
+aws cloudformation deploy --stack-name bus-stop-finder-pipeline --template-file shared/pipeline.yaml \
+  --capabilities CAPABILITY_IAM
+```
 
 Anyone who can push to `main` can deploy to your AWS account, so protect the GitHub account with two-factor authentication.
 
@@ -322,7 +319,7 @@ To rotate the API key:
 ### Limits
 
 - There is no user login. Add one before sharing your deployment widely.
-- The rate limits are sized for about one household, and everyone using a deployment shares them. To serve more people, raise `UsagePlan` and the stage `MethodSettings` in `build/template.tpl.yaml`, then run `python3 build/build.py`.
+- The rate limits are sized for about one household, and everyone using a deployment shares them. To serve more people, raise `UsagePlan` and the stage `MethodSettings` in `shared/template.tpl.yaml`, then run `python3 shared/build.py`.
 - iOS 16.4 or later is needed on iPhone.
 
 ### Troubleshooting the web app
@@ -333,38 +330,8 @@ To rotate the API key:
 | `/api/*` returns 403 | The API only answers the app's own page. If the app itself gets 403, the CloudFront origin header may hold an old key |
 | Stack hangs on a custom resource | Inline custom resource code needs `import cfnresponse` on its own line |
 | `API Key already exists` | Key values must be unique per account and Region |
-| Page change not visible | CloudFront caches for up to a day. Invalidate `/bus/index.html` |
-| New route returns "Missing Authentication Token" | Run `python3 build/build.py` and redeploy, so a new API deployment is created |
-
-## School finder
-
-`school-finder.html` is a separate page, at `/bus/school-finder.html` beside the web app. Choose primary, secondary or tertiary (JCs with Millennia Institute, polytechnics, or both) and type a postal code or address. It lists the nearest schools of that type, on a map and with the time to each by bus and train, or by car.
-
-- **Travel times** are for leaving at the time and date you set: 6:45 AM next Wednesday unless you change them. They come from OneMap's timetables, or from our own planner (marked ~) when there is no OneMap login. They are kept in the browser for two weeks.
-- **Driving:** choose Drive under Getting there for OneMap's driving time and road distance. OneMap takes no departure time for driving, so allow more for morning traffic. Each school has a link that opens Google Maps with the traffic now. Driving needs the OneMap login, as our own planner knows only buses and trains.
-- **Each school** shows its journey, website, phone, email, type, mother tongue languages, special programmes and CCAs. Eight are shown for each level, and **Show more** adds eight.
-- **Distances** are straight lines to a map point. They are not MOE's home-school distance for Primary 1 registration, which goes by the school's boundary, so the page gives no 1 km or 2 km verdict and links to [OneMap School Query](https://www.onemap.gov.sg/school) for it.
-- **Cut-offs and Primary 1 demand** are not included. You add your own, and they stay in your browser. See [docs/school-figures.md](docs/school-figures.md).
-
-### The school list
-
-On AWS the app makes the list itself, so there is nothing to run. A Lambda function (`build/schoolsfn.py`) downloads three of MOE's open lists from data.gov.sg, looks up each postal code with your OneMap login from Parameter Store, and stores `bus/schools.json` in the web bucket. The first deployment starts it, and the list is ready a few minutes later.
-
-It then keeps the list for 30 days (`FRESH`). Deployments and searches leave a fresh list alone. The first search after that has it made again in the background, asking OneMap only about new postal codes. MOE usually updates its lists in January. If data.gov.sg or OneMap can't be reached, the old list stays. It needs `OneMapParameterPrefix`, as place search does.
-
-On your own computer, make the list with the same code. `schools.json` is git-ignored:
-
-```bash
-uv run tools/update_schools.py      # needs ONEMAP_EMAIL and ONEMAP_PASSWORD in .env
-```
-
-The list leaves out principals' and vice-principals' names. The five polytechnics are not in MOE's lists, so their address and website are in the code. If the page still says that the list isn't ready, look at the SchoolsFunction log in CloudWatch.
-
-### Running and deploying it
-
-`python3 local_server.py` serves it too, at `http://localhost:8000/bus/school-finder.html`. On AWS it is deployed with the web app, and the stack output `SchoolFinderUrl` has its address. If you use the pipeline, redeploy `pipeline.yaml` once, so that later releases also clear this page from CloudFront's cache.
-
-A new search makes 2 requests to the API, or 3 for tertiary: one for the address and one for each level shown (`GET /commutes`). OneMap gets one for each school. Your deployment's limit of 500 requests a day covers both pages.
+| Page change not visible | CloudFront caches for up to a day. Invalidate `/bus/index.html` or `/bus/school-finder.html` |
+| New route returns "Missing Authentication Token" | Run `python3 shared/build.py` and redeploy, so a new API deployment is created |
 
 ## Contributing
 
@@ -376,7 +343,6 @@ This project is licensed under the MIT License.
 
 ## Acknowledgments
 
-- Schools, their CCAs and MOE programmes from [School Directory and Information](https://data.gov.sg/collections/457/view) by the Ministry of Education on data.gov.sg, under the [Singapore Open Data Licence](https://data.gov.sg/open-data-licence)
 - Data provided by [LTA DataMall](https://datamall.lta.gov.sg/)
 - MRT and LRT lines from the LTA DataMall train timetable (GTFS Schedule)
 - MRT and LRT station locations and exits from [LTA MRT Station Exit](https://data.gov.sg/datasets/d_b39d3a0871985372d7e1637193335da5/view) on data.gov.sg, under the [Singapore Open Data Licence](https://data.gov.sg/open-data-licence)

@@ -1,14 +1,17 @@
 // The school finder: reading imported figures on their own, and the real page in jsdom. All schools and figures are made up.
-// Run through pytest (tests/test_page.py), or: node --test tests/page/*.test.mjs
+// Run through pytest (tests/test_page.py), or: node --test school-finder/tests/*.test.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 
 const { JSDOM, VirtualConsole } = createRequire(process.env.JSDOM_FROM || import.meta.url)("jsdom");
-const HTML = readFileSync(new URL("../../school-finder.html", import.meta.url), "utf8");
+const HTML = readFileSync(new URL("../school-finder.html", import.meta.url), "utf8");
 const code = HTML.slice(HTML.indexOf("// <figures>"), HTML.indexOf("// </figures>"));
 const { readFigures, mergeFigures, schoolKey, FIGURES_PROMPT } = new Function(`${code}; return { readFigures, mergeFigures, schoolKey, FIGURES_PROMPT };`)();
+
+const filterCode = HTML.slice(HTML.indexOf("// <filters>"), HTML.indexOf("// </filters>"));
+const { passes, choices, readChoice, groupSubjects } = new Function(`${filterCode}; return { passes, choices, readChoice, groupSubjects };`)();
 
 const psle = (school, low, high, more = {}) => ({ school, scale: "PSLE", year: 2026, group: "PG3", low, high, ...more });
 const read = (figures) => readFigures(JSON.stringify({ figures }), 2026);
@@ -42,9 +45,10 @@ function fakeLeaflet() {
 }
 const school = (name, levels, km, more = {}) => ({ name, levels, address: "1 Example Street", postal: "100001", lat: 1.3 + km / 111, lon: 103.8, ...more });
 const SCHOOLS = [
-  school("Near Primary School", ["primary"], 0.99, { url: "https://near.example", phone: "61112222", ccas: ["Choir"] }), school("Far Primary School", ["primary"], 1.6, { url: "javascript:alert(1)" }),
-  school("Both Levels School", ["primary", "secondary"], 2.5), school("Example Secondary School", ["secondary"], 3), school("<b>Example</b> Junior College", ["jc"], 4), school("Singapore Polytechnic", ["polytechnic"], 5)];
+  school("Near Primary School", ["primary"], 0.99, { url: "https://near.example", phone: "61112222", ccas: { Arts: ["Choir"], Clubs: ["Robotics", "Art and Crafts: Visual Arts"] }, subjects: [0, 1], nature: "Co-ed", alp: [["Languages", "Example Stories"]] }), school("Far Primary School", ["primary"], 1.6, { ccas: { Arts: ["Choir"] }, subjects: [0], nature: "Girls", tags: ["SAP"], url: "javascript:alert(1)" }),
+  school("Both Levels School", ["primary", "secondary"], 2.5, { ccasBy: { primary: { Sports: ["Netball"] }, secondary: { Sports: ["Hockey"] } }, subjects: [0, 2, 3], nature: "Co-ed", llp: [["Music", "For the older ones", "secondary"]] }), school("Example Secondary School", ["secondary"], 3), school("<b>Example</b> Junior College", ["jc"], 4), school("Singapore Polytechnic", ["polytechnic"], 5)];
 
+const SUBJECTS = ["Art", "Chinese Language", "Computing", "History", "Physics", "Retail Operations"];
 async function open({ list = 200, schools = SCHOOLS, commutes, storage = {}, url = "https://example.test/bus/school-finder.html" } = {}) {
   const errors = [], calls = [], virtualConsole = new VirtualConsole();
   virtualConsole.on("jsdomError", (e) => { if (!/Not implemented/.test(e.message)) errors.push(e); });
@@ -57,7 +61,7 @@ async function open({ list = 200, schools = SCHOOLS, commutes, storage = {}, url
       calls.push(path);
       const q = new URLSearchParams(path.split("?")[1]);
       const reply = (status, body) => ({ ok: status < 400, status, json: async () => body });
-      if (path === "schools.json") return reply(list, { fetched: "2026-12-31", schools });
+      if (path === "schools.json") return reply(list, { fetched: "2026-12-31", subjects: SUBJECTS, schools });
       if (path.startsWith("/api/places")) return reply(200, { places: [{ Name: "Home <1>", Address: "Somewhere", Latitude: 1.3, Longitude: 103.8 }] });
       if (commutes) return commutes(q, reply);
       return reply(200, { planner: q.get("planner"), leave: q.get("leave"), commutes: q.get("to").split(";").map(trip) });
@@ -238,4 +242,94 @@ test("without OneMap there are no driving times, and no guess in their place", a
   await p.find();
   assert.equal(p.asked().length, 1);
   assert.match(p.$("lists").textContent, /Driving times need a OneMap login/);
+});
+
+test("filters: every choice has to be met, by full name or by part of one", () => {
+  const all = [...SCHOOLS], names = SUBJECTS, left = (chosen, level = "primary") => all.filter((s) => s.levels.includes(level) && passes(s, level, chosen, names)).map((s) => s.name);
+  assert.equal(left({}).length, 3);
+  assert.deepEqual(left({ cca: ["choir"] }), ["Near Primary School", "Far Primary School"]);
+  assert.deepEqual(left({ cca: ["Choir", { part: "robot" }] }), ["Near Primary School"]);
+  assert.deepEqual(left({ cca: ["Art and Crafts"] }), ["Near Primary School"], "the school's own name for it is not needed");
+  assert.deepEqual(left({ cca: [{ part: "visual" }] }), ["Near Primary School"], "but can be searched for");
+  assert.deepEqual(left({ cca: ["Hockey"] }), [], "that is for the secondary level");
+  assert.deepEqual(left({ cca: ["Hockey"] }, "secondary"), ["Both Levels School"]);
+  assert.deepEqual(left({ subject: ["Computing"], nature: ["Co-ed"] }), ["Both Levels School"]);
+  assert.deepEqual(left({ programme: ["SAP"] }), ["Far Primary School"]);
+  assert.deepEqual(left({ llp: ["Music"] }), []);
+  assert.deepEqual(choices("cca", all, ["primary"], names), [["Art and Crafts", 1], ["Choir", 2], ["Netball", 1], ["Robotics", 1]]);
+  assert.equal(readChoice("subject", "ART", all, ["primary"], names), "Art");
+  assert.deepEqual(readChoice("subject", "comp", all, ["primary"], names), { part: "comp" });
+  assert.equal(readChoice("subject", "alchemy", all, ["primary"], names), null);
+  assert.deepEqual(groupSubjects(SUBJECTS).map(([g, l]) => [g.split(/[ ,]/)[0], l]), [["Languages", ["Chinese Language"]], ["Humanities", ["History"]], ["Mathematics", ["Computing", "Physics"]], ["Arts", ["Art", "Retail Operations"]]]);
+});
+
+test("filters on the page: choosing, what it says, removing, and keeping them for each school type", async () => {
+  const p = await open();
+  assert.equal(p.$("filters").hidden, false);
+  await p.find();
+  const set = async (id, value) => { const box = p.window.document.querySelector(`[data-filter=${id}]`); box.value = value; box.dispatchEvent(new p.window.Event("change", { bubbles: true })); await p.settle(); };
+  const before = p.asked().length;
+  await set("cca", "choir");
+  assert.deepEqual(p.names("primary").sort(), ["Far Primary School", "Near Primary School"]);
+  assert.match(p.$("lists").textContent, /2 of 3 schools match your filters/);
+  assert.equal(p.asked().length, before, "their travel times were there already");
+  await set("nature", "Girls");
+  assert.deepEqual(p.names("primary"), ["Far Primary School"]);
+  assert.match(p.all(".badges")[0].textContent, /Girls only · SAP/);
+  await set("cca", "nothing like it");
+  assert.match(p.$("filters-note").textContent, /No school of this type lists “nothing like it”/);
+  await set("subject", "Computing");
+  assert.match(p.$("lists").textContent, /No school matches all of these/);
+  assert.equal(p.all("[data-drop]").length, 3);
+  await p.type("secondary");
+  assert.equal(p.names("secondary").length, 2, "each type has filters of its own");
+  await p.type("primary");
+  const again = await open({ storage: { schoolSettings: p.window.localStorage.getItem("schoolSettings") } });
+  assert.equal(again.all("[data-drop]").length, 3, "they are remembered");
+  p.window.document.querySelector("[data-drop=subject]").click();
+  await p.settle();
+  assert.deepEqual(p.names("primary"), ["Far Primary School"]);
+  p.window.document.querySelector("[data-drop-all]").click();
+  await p.settle();
+  assert.equal(p.names("primary").length, 3);
+  assert.equal(p.$("chosen").hidden, true);
+  assert.deepEqual(p.errors, []);
+});
+
+test("filters leave polytechnics alone, and damaged ones are ignored", async () => {
+  const p = await open({ storage: { schoolSettings: JSON.stringify({ type: "tertiary", filters: { tertiary: { cca: ["Choir", 7, null, {}], other: ["x"] }, primary: "no" } }) } });
+  await p.find();
+  assert.equal(p.all("[data-drop]").length, 1);
+  assert.deepEqual(p.names("jc"), []);
+  assert.deepEqual(p.names("polytechnic"), ["Singapore Polytechnic"]);
+  assert.match(p.$("lists").textContent, /Filters don't apply here/);
+  assert.deepEqual(p.errors, []);
+});
+
+test("an open school shows its CCAs by kind, subjects by group and programmes for the level searched", async () => {
+  const p = await open();
+  await p.find();
+  await p.sort("far");
+  p.all('[data-section="primary"] .top')[0].click();
+  const part = (id) => p.window.document.querySelector(`[data-part=${id}]`);
+  assert.match(part("ccas").textContent, /CCAs \(3\).*Arts.*Choir.*Clubs.*Robotics, Art and Crafts: Visual Arts/s);
+  assert.match(part("programmes").textContent, /Applied Learning\s*Example Stories \(Languages\)/);
+  assert.match(part("subjects").textContent, /Subjects \(2\)/);
+  assert.equal(part("subjects").open, false, "the longest part starts folded");
+  p.all('[data-section="primary"] .top')[2].click();
+  assert.match(part("ccas").textContent, /Netball/);
+  assert.doesNotMatch(p.window.document.querySelector(".more").textContent, /Hockey|For the older ones/);
+  await p.type("secondary");
+  p.all('[data-section="secondary"] .name').find((e) => e.textContent === "Both Levels School").closest(".top").click();
+  assert.match(part("ccas").textContent, /Hockey/);
+  assert.match(part("programmes").textContent, /For the older ones \(Music\)/);
+  assert.match(part("subjects").textContent, /For all the levels it teaches/);
+});
+
+test("a list made by an earlier version still works", async () => {
+  const p = await open({ schools: [school("Old List School", ["primary"], 1, { ccas: ["Choir"], programmes: ["Example Programme"] })] });
+  await p.find();
+  p.all(".top")[0].click();
+  assert.match(p.$("lists").textContent, /CCAs \(1\)/);
+  assert.deepEqual(p.errors, []);
 });

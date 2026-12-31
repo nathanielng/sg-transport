@@ -1,4 +1,4 @@
-"""The web page: runs tests/page/*.test.mjs with Node, most of them on the real page in jsdom."""
+"""The web pages: runs tests/page/*.test.mjs and the school finder's with Node, most of them on the real pages in jsdom."""
 import os
 import shutil
 import subprocess
@@ -8,7 +8,7 @@ import pytest
 from conftest import ROOT
 
 NODE = shutil.which("node")
-TESTS = sorted((ROOT / "tests" / "page").glob("*.test.mjs"))
+TESTS = [path for folder in ("tests/page", "school-finder/tests") for path in sorted((ROOT / folder).glob("*.test.mjs"))]
 
 
 @pytest.mark.parametrize("path", TESTS, ids=lambda p: p.name)

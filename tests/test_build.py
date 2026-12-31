@@ -1,4 +1,4 @@
-"""build/build.py: the generated template must match the code, and the code inside it must run."""
+"""shared/build.py: the generated template must match the code, and the code inside it must run."""
 import ast
 import re
 import shutil
@@ -15,16 +15,19 @@ from conftest import ROOT
 def built(tmp_path_factory):
     """build.py run on a copy of the repo, so the real bus-stop-finder.yaml is never touched"""
     copy = tmp_path_factory.mktemp("repo")
-    for name in ("build", "bus-index.html", "school-finder.html"):
+    for name in ("build", "shared", "school-finder", "bus-index.html"):
         source = ROOT / name
         (shutil.copytree if source.is_dir() else shutil.copy)(source, copy / name)
-    subprocess.run([sys.executable, str(copy / "build" / "build.py")], check=True, capture_output=True)
-    return (copy / "bus-stop-finder.yaml").read_text()
+    (copy / "shared" / "bus-stop-finder.yaml").unlink()
+    subprocess.run([sys.executable, "build/build.py"], cwd=copy, check=True, capture_output=True)
+    built = (copy / "shared" / "bus-stop-finder.yaml").read_text()
+    assert (copy / "bus-stop-finder.yaml").read_text() == built, "older pipelines run build/build.py and deploy the file at the root"
+    return built
 
 
 def test_committed_template_is_up_to_date(built):
-    committed = (ROOT / "bus-stop-finder.yaml").read_text()
-    assert built == committed, "bus-stop-finder.yaml is out of date: run python3 build/build.py and commit it"
+    committed = (ROOT / "shared" / "bus-stop-finder.yaml").read_text()
+    assert built == committed, "bus-stop-finder.yaml is out of date: run python3 shared/build.py and commit it"
 
 
 def test_inlined_lambda_code_parses_and_has_the_rail_data(built):
@@ -40,3 +43,9 @@ def test_inlined_lambda_code_parses_and_has_the_rail_data(built):
 
 def test_no_placeholders_left(built):
     assert not re.search(r"@@[A-Z]+@@", built)
+
+
+def test_the_pipeline_runs_files_that_are_there():
+    pipeline = (ROOT / "shared" / "pipeline.yaml").read_text()
+    for path in (re.search(r"python3 (\S+\.py)", pipeline).group(1), re.search(r"--template-file (\S+)", pipeline).group(1)):
+        assert (ROOT / path).exists(), path

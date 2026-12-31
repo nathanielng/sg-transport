@@ -1,6 +1,6 @@
 # Command-line tool (`sg_transport.py`)
 
-Singapore's buses and trains from the command line: stops, live arrivals, bus services and where their buses are, crowds, alerts and journeys. It runs the same code as the web app (`build/app.py`), so both give the same answers. To give these to an AI assistant instead, see the [MCP server](mcp-server/).
+Singapore's buses and trains from the command line: stops, live arrivals, bus services and where their buses are, crowds, alerts and journeys. It runs the same code as the web app (`shared/app.py`), so both give the same answers. To give these to an AI assistant instead, see the [MCP server](mcp-server/).
 
 ### Features
 

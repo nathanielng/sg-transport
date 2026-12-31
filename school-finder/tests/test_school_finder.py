@@ -9,7 +9,9 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from conftest import ROOT, call, load_module
+from conftest import ROOT, app, call, load_module, planner, synthetic  # noqa: F401  (fixtures shared with tests/)
+
+HERE = ROOT / "school-finder"
 
 HOME = "1.3000,103.8000"
 MORNING = "2027-01-06T06:45"          # a Wednesday
@@ -115,7 +117,7 @@ def test_a_search_asks_for_a_new_school_list_once_a_day_and_does_not_need_it(one
     assert [(i["FunctionName"], i["InvocationType"]) for i in invoked] == [("schools", "Event")]
 
 
-# ---- the school list: build/schoolsfn.py, and tools/update_schools.py around it
+# ---- the school list: schoolsfn.py, and update_schools.py around it
 
 HEADER = ("School Name,Url Address,Address,Postal Code,Telephone No,Email Address,Mrt Desc,Bus Desc,Principal Name,First Vp Name,Type Code,"
           "Nature Code,Session Code,Mainlevel Code,Sap Ind,Autonomous Ind,Gifted Ind,Ip Ind,Mothertongue1 Code,Mothertongue2 Code,Mothertongue3 Code")
@@ -129,9 +131,10 @@ ROWS = [
 
 @pytest.fixture
 def tool(monkeypatch, tmp_path):
-    module = load_module(ROOT / "tools" / "update_schools.py", "update_schools_under_test")
+    monkeypatch.syspath_prepend(HERE)
+    module = load_module(HERE / "update_schools.py", "update_schools_under_test")
     module.made = sys.modules["schoolsfn"]
-    monkeypatch.setattr(module.made, "LEAST", 2)
+    monkeypatch.setattr(module.made, "LISTS", {k: (dataset, column, 1) for k, (dataset, column, _) in module.made.LISTS.items()})
     monkeypatch.setattr(module, "OUT", tmp_path / "schools.json")
     monkeypatch.setattr(module.made.time, "sleep", lambda s: None)
     monkeypatch.setattr(module, "load_dotenv", lambda path: None)
@@ -144,6 +147,11 @@ def tool(monkeypatch, tmp_path):
                                   "EXAMPLE PRIMARY SCHOOL,PRIMARY,PHYSICAL SPORTS,BASKETBALL,na\nEXAMPLE PRIMARY SCHOOL,PRIMARY,Choir,VISUAL AND PERFORMING ARTS,\n"
                                   "CLOSED SCHOOL,PRIMARY,PHYSICAL SPORTS,TENNIS,na\n")
     (folder / "c.csv").write_text("School,MOE Programme\nSt. Example's Girls' School,Art Elective Programme\n")
+    (folder / "d.csv").write_text("School_Name,Subject_Desc\nEXAMPLE PRIMARY SCHOOL,Art\nEXAMPLE PRIMARY SCHOOL,eCDQ(LSM)\nEXAMPLE PRIMARY SCHOOL,CCE (EL)\n"
+                                  "ST. EXAMPLE'S GIRLS' SCHOOL,Art\nST. EXAMPLE'S GIRLS' SCHOOL,Design & Technology\nST. EXAMPLE'S GIRLS' SCHOOL,Design and Technology\n")
+    # this one is not in UTF-8, and leaves out "School" or adds a level to a name
+    (folder / "e.csv").write_bytes(b"school_name,alp_domain,alp_title,llp_domain1,llp_title\nExample Primary,Languages,Example\x92s Stories,Sports & Outdoor Education,Example Trails\n"
+                                   b"St Example's Girls' School (Secondary),na,na,Community Youth Leadership,Example Leaders\n")
     module.folder = folder
     return module
 
@@ -161,10 +169,15 @@ def test_school_list_has_what_the_page_shows_and_no_staff_names(tool, monkeypatc
     data = run(tool, monkeypatch)
     one, two = data["schools"][:2]
     assert one["name"] == "Example Primary School" and one["postal"] == "010001" and one["levels"] == ["primary"]
-    assert one["ccas"] == ["Basketball", "Choir"] and one["email"] == "one@example.com" and one["languages"] == ["Chinese", "Malay"]
+    assert one["ccas"] == {"Sports": ["Basketball"], "Arts": ["Choir"]} and one["email"] == "one@example.com" and one["languages"] == ["Chinese", "Malay"]
     assert two["name"] == "St. Example's Girls' School" and two["levels"] == ["primary", "secondary"]
     assert two["tags"] == ["Integrated Programme", "SAP", "Autonomous"] and two["programmes"] == ["Art Elective Programme"]
     assert "url" not in two and "mrt" not in two
+    assert data["subjects"] == ["Art", "Design and Technology"], "timetable codes are not subjects, and & is the same as and"
+    assert (one["subjects"], two["subjects"]) == ([0], [0, 1])
+    assert one["alp"] == [["Languages", "Example\u2019s Stories"]] and one["llp"] == [["Sports & Outdoor Education", "Example Trails"]]
+    assert "alp" not in two and two["llp"] == [["Community Youth Leadership", "Example Leaders", "secondary"]]
+    assert "missing" not in data
     assert sum(s["levels"] == ["polytechnic"] for s in data["schools"]) == 5
     assert "SECRET" not in tool.OUT.read_text().upper()
     run(tool, monkeypatch)
@@ -180,6 +193,27 @@ def test_levels(tool):
         tool.made.levels("SOMETHING NEW")
 
 
+def test_ccas_are_told_apart_by_level_only_where_the_list_does(tool):
+    row = lambda section, name, kind="CLUBS AND SOCIETIES", own="na": tool.made.cca(
+        {"school_name": "x", "school_section": section, "cca_grouping_desc": name, "cca_generic_name": kind, "cca_customized_name": own})
+    assert row("PRIMARY", "ART AND CRAFTS", own="VISUAL ARTS") == ("Clubs", "Art and Crafts", "Visual Arts", ("primary",))
+    # the columns the other way round, should MOE put them right
+    assert row("PRIMARY", "PHYSICAL SPORTS", "FOOTBALL")[:2] == ("Sports", "Football")
+    general = [dict(zip(tool.made.read_csv(HEADER + "\n" + ROWS[1])[0], tool.made.read_csv(HEADER + "\n" + ROWS[1])[0].values()))]
+    cca = lambda section, name: {"school_name": "St Example's Girls' School", "school_section": section, "cca_grouping_desc": name, "cca_generic_name": "PHYSICAL SPORTS"}
+    apart = tool.made.read_schools({"general": general, "ccas": [cca("PRIMARY", "NETBALL"), cca("SECONDARY (S1-S4)", "HOCKEY")]})[0][0]
+    assert apart["ccasBy"] == {"primary": {"Sports": ["Netball"]}, "secondary": {"Sports": ["Hockey"]}} and "ccas" not in apart
+    together = tool.made.read_schools({"general": general, "ccas": [cca("MIXED LEVEL (P1-S4)", "NETBALL")]})[0][0]
+    assert together["ccas"] == {"Sports": ["Netball"]} and "ccasBy" not in together
+
+
+def test_a_name_that_could_be_two_schools_is_left_out(tool):
+    find = tool.made.finder({"Example School": ["primary"], "Example": ["primary"], "Other High School": ["primary", "secondary"]})
+    assert find("EXAMPLE SCHOOL") == ("EXAMPLE SCHOOL", None)
+    assert find("Example-") is None and find("Somewhere Else") is None
+    assert find("Other High (Primary)") == ("OTHER HIGH SCHOOL", "primary") and find("Other High School Secondary Section") == ("OTHER HIGH SCHOOL", "secondary")
+
+
 def test_position_wants_the_same_postal_code(tool, monkeypatch):
     place = {"POSTAL": "100001", "LATITUDE": "1.3000001", "LONGITUDE": "103.8"}
     monkeypatch.setattr(tool.made, "fetch", lambda url, data=None, headers=None: json.dumps({"results": [{**place, "POSTAL": "999999"}, place]}).encode())
@@ -190,7 +224,8 @@ def test_position_wants_the_same_postal_code(tool, monkeypatch):
 def test_nothing_is_changed_when_the_list_is_cut_short_or_places_are_missing(tool, monkeypatch):
     monkeypatch.setattr(tool.made, "login", lambda email, password: "token")
     monkeypatch.setattr(tool.made, "position", lambda postal, token: None)
-    monkeypatch.setattr(tool.made, "LEAST", 300)
+    dataset, column, _ = tool.made.LISTS["general"]
+    monkeypatch.setitem(tool.made.LISTS, "general", (dataset, column, 300))
     with pytest.raises(SystemExit, match="cut short"):
         run(tool, monkeypatch)
     assert not tool.OUT.exists()
@@ -263,6 +298,45 @@ def test_a_fresh_list_is_kept_through_deployments_and_searches(tool, cloud):
     assert len(cloud.downloads) == 3, "a list of another format is made again at once"
 
 
+def test_without_one_of_the_lists_the_rest_is_shown_and_it_is_tried_again_soon(tool, cloud, monkeypatch):
+    whole = tool.made.get_lists
+    part = lambda: {k: v for k, v in whole().items() if k != "distinctive"}
+    monkeypatch.setattr(tool.made, "get_lists", part)
+    tool.made.handler({"RequestType": "Create"}, None)
+    data = json.loads(cloud.stored)
+    assert data["missing"] == ["distinctive"] and data["schools"][0]["subjects"] == [0]
+    tool.made.handler({}, None)
+    assert len(cloud.downloads) == 1
+    cloud.age = 1
+    monkeypatch.setattr(tool.made, "get_lists", whole)
+    tool.made.handler({}, None)
+    assert "missing" not in json.loads(cloud.stored)
+    before, cloud.age = cloud.stored, 31
+    monkeypatch.setattr(tool.made, "get_lists", part)
+    with pytest.raises(ValueError, match="kept"):
+        tool.made.handler({}, None)
+    assert cloud.stored == before, "a complete list is not replaced by one with a part missing"
+
+
+def test_a_list_that_fails_to_download_is_left_out_unless_it_is_the_schools(tool, monkeypatch):
+    texts = {tool.made.LISTS[k][0]: (tool.folder / f"{f}.csv").read_bytes() for k, f in zip(("general", "ccas", "programmes", "subjects", "distinctive"), "abcde")}
+    broken = set()
+
+    def fetch(url, data=None, headers=None):
+        dataset = next(d for d in texts if d in url)
+        if dataset in broken:
+            raise urllib.error.URLError("busy")
+        return texts[dataset] if url.startswith("file:") else json.dumps({"data": {"url": f"file:{dataset}"}}).encode()
+
+    monkeypatch.setattr(tool.made, "fetch", fetch)
+    assert list(tool.made.get_lists()) == list(tool.made.LISTS)
+    broken.add(tool.made.LISTS["subjects"][0])
+    assert "subjects" not in tool.made.get_lists()
+    broken.add(tool.made.LISTS["general"][0])
+    with pytest.raises(OSError):
+        tool.made.get_lists()
+
+
 def test_a_failure_keeps_the_old_list_and_a_deployment_still_succeeds(tool, cloud, monkeypatch):
     tool.made.handler({"RequestType": "Create"}, None)
     before, cloud.age, cloud.log = cloud.stored, 40, []
@@ -281,15 +355,15 @@ def test_a_failure_keeps_the_old_list_and_a_deployment_still_succeeds(tool, clou
 # ---- what is in the repo
 
 def test_the_figures_prompt_is_the_same_in_the_guide():
-    page = (ROOT / "school-finder.html").read_text()
+    page = (HERE / "school-finder.html").read_text()
     prompt = re.search(r"const FIGURES_PROMPT = `(.*?)`;", page, re.S).group(1)
-    assert prompt.strip() in (ROOT / "docs" / "school-figures.md").read_text()
+    assert prompt.strip() in (HERE / "school-figures.md").read_text()
     assert "MOE" not in prompt
 
 
 def test_train_colours_match_the_bus_page(app):
     lines = json.loads(re.search(r"const NETWORK = (\{.*?\});\n", (ROOT / "bus-index.html").read_text()).group(1))["lines"]
-    page = (ROOT / "school-finder.html").read_text()
+    page = (HERE / "school-finder.html").read_text()
     here = dict(re.findall(r'(\w\w): "(\w{6})"', re.search(r"const LINES = \{(.*?)\}", page).group(1)))
     assert here == {k: v["colour"] for k, v in lines.items()}
 

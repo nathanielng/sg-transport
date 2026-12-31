@@ -22,11 +22,11 @@ def load_module(path, name):
 
 @pytest.fixture
 def app(tmp_path, monkeypatch):
-    """build/app.py with its caches in a temp folder and every LTA call refused, so no test reaches the network."""
+    """shared/app.py with its caches in a temp folder and every LTA call refused, so no test reaches the network."""
     monkeypatch.setenv("LTA_API_KEY", "test-key")
     for name in ("ONEMAP_PARAM_PREFIX", "BUS_DATA_BUCKET", "BUS_DATA_FUNCTION"):
         monkeypatch.delenv(name, raising=False)
-    module = load_module(ROOT / "build" / "app.py", "app_under_test")
+    module = load_module(ROOT / "shared" / "app.py", "app_under_test")
     module.CACHE = str(tmp_path / "stops.json")
     module.ROUTES_CACHE = str(tmp_path / "routes.json")
     module.SERVICES_CACHE = str(tmp_path / "services.json")
@@ -61,7 +61,7 @@ def synthetic():
 
 @pytest.fixture
 def planner(app, synthetic):
-    """build/app.py on the synthetic bus network, with the real MRT and LRT lines from bus-index.html"""
+    """shared/app.py on the synthetic bus network, with the real MRT and LRT lines from bus-index.html"""
     app.fetch_all = lambda path: synthetic[path]
     app.network()
     return app

@@ -4,7 +4,7 @@ import json
 import os
 from pathlib import Path
 
-BUILD = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parent
 MARK = "# ---- end of the part that build.py also puts in the data function\n"
 
 
@@ -13,9 +13,9 @@ def api_code():
     os.environ.setdefault("LTA_API_KEY", "")
     from app import rail_from_page
 
-    code = (BUILD / "app.py").read_text(encoding="utf-8")
+    code = (HERE / "app.py").read_text(encoding="utf-8")
     assert code.count("\nRAIL = None\n") == 1, "RAIL = None not found in app.py"
-    rail = json.dumps(rail_from_page((BUILD.parent / "bus-index.html").read_text(encoding="utf-8")), separators=(",", ":"))
+    rail = json.dumps(rail_from_page((HERE.parent / "bus-index.html").read_text(encoding="utf-8")), separators=(",", ":"))
     return code.replace("\nRAIL = None\n", "\nRAIL = " + rail + "\n")
 
 
@@ -23,4 +23,4 @@ def data_code():
     """datafn.py with the first part of app.py, which fetches LTA's lists."""
     code = api_code()
     assert code.count(MARK) == 1, "end of the shared part not found in app.py"
-    return (BUILD / "datafn.py").read_text(encoding="utf-8").replace("# @@SHARED@@\n", code[:code.index(MARK)])
+    return (HERE / "datafn.py").read_text(encoding="utf-8").replace("# @@SHARED@@\n", code[:code.index(MARK)])

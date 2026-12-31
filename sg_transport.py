@@ -3,7 +3,7 @@
 Singapore Bus & Train (command line) - Singapore LTA DataMall API Tool
 
 Bus stops, live arrivals, bus services and where their buses are, MRT and LRT crowds and alerts, and journey planning,
-from the command line. It runs the same code as the web app (build/app.py, through transport_core.py), so the two give
+from the command line. It runs the same code as the web app (shared/app.py, through transport_core.py), so the two give
 the same answers.
 
 Usage:

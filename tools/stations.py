@@ -5,7 +5,7 @@ Refresh the MRT/LRT station list and station exits inside bus-index.html.
 Source: "LTA MRT Station Exit (GEOJSON)" on data.gov.sg, under the Singapore Open Data Licence
 https://data.gov.sg/datasets/d_b39d3a0871985372d7e1637193335da5/view
 
-Usage:  python3 build/stations.py <downloaded.geojson>    then  python3 build/build.py
+Usage:  python3 tools/stations.py <downloaded.geojson>    then  python3 shared/build.py
 """
 import json, re, sys
 from pathlib import Path

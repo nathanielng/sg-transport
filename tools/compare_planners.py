@@ -27,8 +27,14 @@ GROUPED_WAIT = re.compile(r'(\n\s+)l\["wait"\] = (round\()?max\(60, 30 / sum\(')
 
 
 def app_at(rev, folder, name, search_only):
-    """build/app.py as it was at a commit, next to a copy of today's page (which holds the MRT data)"""
-    code = subprocess.run(["git", "show", f"{rev}:build/app.py"], cwd=ROOT, check=True, capture_output=True, text=True).stdout
+    """The API code as it was at a commit, next to a copy of today's page (which holds the MRT data)"""
+    show = lambda path: subprocess.run(["git", "show", f"{rev}:{path}"], cwd=ROOT, capture_output=True, text=True)
+    found = show("shared/app.py")
+    if found.returncode:
+        found = show("build/app.py")        # where it was before the shared folder
+    if found.returncode:
+        sys.exit(f"no API code at {rev}: {found.stderr.strip()}")
+    code = found.stdout
     return write_app(code, folder / name, name, search_only)
 
 
@@ -37,10 +43,10 @@ def write_app(code, folder, name, search_only):
         code, n = GROUPED_WAIT.subn(r'\1l["grouped_wait"] = \2max(60, 30 / sum(', code)
         if not n:
             sys.exit(f"{name}: could not find the grouped wait to switch off")
-    (folder / "build").mkdir(parents=True)
-    (folder / "build" / "app.py").write_text(code)
+    (folder / "shared").mkdir(parents=True)
+    (folder / "shared" / "app.py").write_text(code)
     shutil.copy(ROOT / "bus-index.html", folder / "bus-index.html")
-    return load_app(folder / "build" / "app.py", name)
+    return load_app(folder / "shared" / "app.py", name)
 
 
 def main():
@@ -55,7 +61,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         before = app_at(args.rev, tmp, "before", args.search_only)
-        now = write_app((ROOT / "build" / "app.py").read_text(), tmp / "now", "now", args.search_only)
+        now = write_app((ROOT / "shared" / "app.py").read_text(), tmp / "now", "now", args.search_only)
         for name, app in (("before", before), ("now", now)):
             use_data(app, args.real, data)
             start = time.perf_counter()

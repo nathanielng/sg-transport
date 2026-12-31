@@ -1,7 +1,7 @@
 """
 What the command line (sg_transport.py) and the MCP servers (mcp-server/) have in common.
 
-Everything is worked out by build/app.py, the same code that answers the web page, so all of them give the same answers.
+Everything is worked out by shared/app.py, the same code that answers the web page, so all of them give the same answers.
 This module only calls it and shortens what it says: minutes instead of timestamps, names beside codes, no map lines.
 It uses nothing outside Python's standard library.
 """
