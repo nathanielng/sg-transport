@@ -21,3 +21,6 @@ node_modules/
 
 # hosted MCP server's build output
 .packaged.yaml
+
+# school figures copied from MOE: for your own use, not for the repo
+school-figures*.json

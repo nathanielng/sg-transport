@@ -1,9 +1,10 @@
 # Singapore Bus & Train
 
-Singapore bus stops, live bus arrivals, MRT and LRT stations and service alerts, using the LTA DataMall API. This repo has three parts:
+Singapore bus stops, live bus arrivals, MRT and LRT stations and service alerts, using the LTA DataMall API. This repo has four parts:
 
 - **Web app**: a mobile-friendly page and a small API. Run it on your computer or on AWS. See [Web app](#web-app).
 - **`sg_transport.py`**: the same from the command line. See [CLI.md](CLI.md).
+- **School finder**: a page of its own that finds schools near an address, with travel times. See [School finder](#school-finder).
 - **MCP server**: the same for AI assistants such as Claude, [on your computer](mcp-server/local/) or [hosted on AWS](mcp-server/api-gateway/), with [AgentCore Gateway](mcp-server/agentcore-gateway/) as an option. See [mcp-server](mcp-server/).
 
 [Project page](https://nathanielng.github.io/sg-transport/)
@@ -69,6 +70,7 @@ CloudFront adds the API key on the server side, so the browser never sees it and
 | `GET /service?no=` | A bus service's stops, in order, for each direction |
 | `GET /buses?no=&direction=` | Where a service's buses are now, in one direction (`1` or `2`) |
 | `GET /route?from=lat,lon&to=lat,lon` | Up to 3 journeys. Also takes `planner` (`onemap` or `own`, default `own`), `mode` (`both`, `bus` or `rail`), `walk` (metres, 100 to 1500, default 600) and, for `own`, `transfer` (minutes each change costs, 0 to 30, default 5) |
+| `GET /commutes?from=lat,lon&to=lat,lon;lat,lon&leave=2027-01-06T06:45` | The quickest journey to each of up to 16 places, leaving at that time. Also takes `planner` (`onemap` or `own`, default `onemap`) and `walk` (default 900) |
 
 #### Bus data on AWS
 
@@ -211,6 +213,7 @@ The offline tests replace LTA and OneMap with fakes, and run the journey planner
 | Path | What it is |
 |---|---|
 | `bus-index.html` | The web page |
+| `school-finder.html`, `schools.json` | The school finder and its list of schools |
 | `local_server.py` | Runs the app on your computer (option 1) |
 | `build/app.py` | API Lambda code |
 | `build/datafn.py` | Copies LTA's bus lists to S3, for new Lambdas |
@@ -333,6 +336,32 @@ To rotate the API key:
 | Page change not visible | CloudFront caches for up to a day. Invalidate `/bus/index.html` |
 | New route returns "Missing Authentication Token" | Run `python3 build/build.py` and redeploy, so a new API deployment is created |
 
+## School finder
+
+`school-finder.html` is a separate page, at `/bus/school-finder.html` beside the web app. Type a postal code or address, and it lists the nearest primary schools, secondary schools, JCs (with Millennia Institute) and polytechnics, on a map and with the time to each by bus and train.
+
+- **Travel times** are for leaving at the time and date you set: 6:45 AM next Wednesday unless you change them. They come from OneMap's timetables, or from our own planner (marked ~) when there is no OneMap login. They are kept in the browser for two weeks.
+- **Each school** shows its journey, website, phone, email, type, mother tongue languages, special programmes and CCAs. Eight are shown for each level, and **Show more** adds eight.
+- **Distances** are straight lines to a map point. They are not MOE's home-school distance for Primary 1 registration, which goes by the school's boundary, so the page gives no 1 km or 2 km verdict and links to [OneMap School Query](https://www.onemap.gov.sg/school) for it.
+- **Cut-offs and Primary 1 demand** are not included. You add your own, and they stay in your browser. See [docs/school-figures.md](docs/school-figures.md).
+
+### The school list
+
+`schools.json` is made by a script, from MOE's open lists on data.gov.sg and positions from OneMap. Run it once before you use the page, and then once a year: MOE usually updates its lists in January.
+
+```bash
+uv run tools/update_schools.py      # needs ONEMAP_EMAIL and ONEMAP_PASSWORD in .env
+git add schools.json bus-stop-finder.yaml && git commit -m "Update the school list"
+```
+
+It leaves out principals' and vice-principals' names. The five polytechnics are not in MOE's lists, so their address and website are in the script. If data.gov.sg can't be reached from there, download the three CSV files by hand and use `--folder`.
+
+### Running and deploying it
+
+`python3 local_server.py` serves it too, at `http://localhost:8000/bus/school-finder.html`. On AWS it is deployed with the web app, and the stack output `SchoolFinderUrl` has its address. If you use the pipeline, redeploy `pipeline.yaml` once, so that later releases also clear this page from CloudFront's cache.
+
+A new search makes up to 5 requests to the API: one for the address and one for each level (`GET /commutes`). OneMap gets one for each school. Your deployment's limit of 500 requests a day covers both pages.
+
 ## Contributing
 
 Contributions are welcome! Please feel free to submit a Pull Request.
@@ -343,6 +372,7 @@ This project is licensed under the MIT License.
 
 ## Acknowledgments
 
+- Schools, their CCAs and MOE programmes from [School Directory and Information](https://data.gov.sg/collections/457/view) by the Ministry of Education on data.gov.sg, under the [Singapore Open Data Licence](https://data.gov.sg/open-data-licence)
 - Data provided by [LTA DataMall](https://datamall.lta.gov.sg/)
 - MRT and LRT lines from the LTA DataMall train timetable (GTFS Schedule)
 - MRT and LRT station locations and exits from [LTA MRT Station Exit](https://data.gov.sg/datasets/d_b39d3a0871985372d7e1637193335da5/view) on data.gov.sg, under the [Singapore Open Data Licence](https://data.gov.sg/open-data-licence)

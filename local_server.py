@@ -24,6 +24,8 @@ ROOT = Path(__file__).resolve().parent
 FILES = {
     "/bus/index.html": (ROOT / "bus-index.html", "text/html; charset=utf-8"),
     "/bus/apple-touch-icon.png": (ROOT / "build" / "apple-touch-icon.png", "image/png"),
+    "/bus/school-finder.html": (ROOT / "school-finder.html", "text/html; charset=utf-8"),
+    "/bus/schools.json": (ROOT / "schools.json", "application/json"),
 }
 
 
@@ -103,6 +105,7 @@ def main():
     # Listen on this computer only
     server = http.server.ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(app))
     print(f"Singapore Bus & Train: http://localhost:{args.port}  (Ctrl+C to stop)")
+    print(f"School finder:         http://localhost:{args.port}/bus/school-finder.html")
     if not has_onemap:
         print("Postal code and address search and OneMap journey planning are off. Set ONEMAP_EMAIL and ONEMAP_PASSWORD to turn them on.")
     threading.Thread(target=warm_up, args=(app,), daemon=True).start()

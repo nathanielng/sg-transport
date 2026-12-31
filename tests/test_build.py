@@ -15,7 +15,7 @@ from conftest import ROOT
 def built(tmp_path_factory):
     """build.py run on a copy of the repo, so the real bus-stop-finder.yaml is never touched"""
     copy = tmp_path_factory.mktemp("repo")
-    for name in ("build", "bus-index.html"):
+    for name in ("build", "bus-index.html", "school-finder.html", "schools.json"):
         source = ROOT / name
         (shutil.copytree if source.is_dir() else shutil.copy)(source, copy / name)
     subprocess.run([sys.executable, str(copy / "build" / "build.py")], check=True, capture_output=True)

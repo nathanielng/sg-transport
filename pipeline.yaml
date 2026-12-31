@@ -247,7 +247,7 @@ Resources:
                   # Clear the cached page, on the supplied distribution or the one the app stack created
                   ID="$DIST"
                   if [ -z "$ID" ]; then ID=$(aws cloudformation describe-stack-resources --stack-name "$STACK" --query "StackResources[?LogicalResourceId=='Distribution'].PhysicalResourceId" --output text); fi
-                  aws cloudfront create-invalidation --distribution-id "$ID" --paths "/bus/index.html" > /dev/null
+                  aws cloudfront create-invalidation --distribution-id "$ID" --paths "/bus/index.html" "/bus/school-finder.html" "/bus/schools.json" > /dev/null
                   echo "Deployed $STACK"
       Environment:
         Type: LINUX_CONTAINER

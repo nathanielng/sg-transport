@@ -349,6 +349,14 @@ Resources:
                 type: aws_proxy
                 httpMethod: POST
                 uri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ApiFunction.Arn}/invocations"
+          /commutes:
+            get:
+              security: [{ api_key: [] }]
+              responses: {}
+              x-amazon-apigateway-integration:
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ApiFunction.Arn}/invocations"
 
   ApiDeployment@@DEPLOYID@@:
     Type: AWS::ApiGateway::Deployment
@@ -464,7 +472,7 @@ Resources:
     Type: AWS::Lambda::Function
     Condition: DoDeployPage
     Properties:
-      Description: Uploads bus/index.html (custom resource)
+      Description: Uploads the bus page, the school finder and their files (custom resource)
       Runtime: python3.12
       Handler: index.handler
       Timeout: 30
@@ -486,6 +494,21 @@ Resources:
         - Key: bus/apple-touch-icon.png
           Type: image/png
           Content: "@@ICON@@"
+
+  # On its own, as a custom resource gets all its content, old and new, in one event of limited size
+  SchoolFinder:
+    Type: Custom::Page
+    Condition: DoDeployPage
+    DependsOn: PageFunctionRole
+    Properties:
+      ServiceToken: !GetAtt PageFunction.Arn
+      Bucket: !If [CreateBucket, !Ref WebBucket, !Ref ExistingBucketName]
+      Key: bus/school-finder.html
+      Content: "@@SCHOOLPAGE@@"
+      Assets:
+        - Key: bus/schools.json
+          Type: application/json
+          Content: "@@SCHOOLS@@"
 
   # ---------------------------------------------------------------- CloudFront (only if not supplied)
   OriginAccessControl:
@@ -570,6 +593,10 @@ Outputs:
     Condition: CreateDistribution
     Description: Open this in a browser. No login; the page calls /api/* on the same domain.
     Value: !Sub "https://${Distribution.DomainName}/bus/index.html"
+  SchoolFinderUrl:
+    Condition: CreateDistribution
+    Description: The school finder, a page of its own
+    Value: !Sub "https://${Distribution.DomainName}/bus/school-finder.html"
   ApiProxyExampleUrl:
     Condition: CreateDistribution
     Description: Example API call through CloudFront (key added server-side)
